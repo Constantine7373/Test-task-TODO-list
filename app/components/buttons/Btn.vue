@@ -5,13 +5,13 @@
 </template>
 
 <script setup lang="ts">
-import type { RouteLocationAsRelativeGeneric, RouteLocationAsPathGeneric } from 'vue-router';
+import type { RouteLocationAsRelativeGeneric, RouteLocationAsPathGeneric } from 'vue-router'
 
 withDefaults(defineProps<{
   type?: 'common' | 'critical'
   to?: string | RouteLocationAsRelativeGeneric | RouteLocationAsPathGeneric
-}>(),{
-  type: 'common'
+}>(), {
+  type: 'common',
 })
 </script>
 
@@ -23,16 +23,17 @@ withDefaults(defineProps<{
   background: none;
   box-shadow: none;
 
-  &_common {
+  &._common {
     border-color: black;
   }
 
-  &_critical {
+  &._critical {
+    color: red;
     border-color: red;
   }
 
   &:active {
-    box-shadow: inset 2px 2px 0 2px;
+    box-shadow: inset 2px 2px 4px 0;
   }
 }
 </style>

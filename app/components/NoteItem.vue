@@ -1,30 +1,62 @@
 <template>
   <div class="note">
     <template v-if="model">
-      <input v-model="model.title" class="note__title" type="text" placeholder="Введите заголовок">
+      <input
+        v-model="model.title"
+        class="note__title"
+        type="text"
+        placeholder="Введите заголовок"
+      >
 
       <ul class="note__checklist checklist">
-        <li v-for="(item, index) in model.items" :key="index" class="checklist__item">
-          <input v-model="item.checked" :checked="item.checked" type="checkbox" class="checklist__item-status">
-          <input v-model="item.text" type="text">
+        <li
+          v-for="(item, index) in model.items"
+          :key="index"
+          class="checklist__item"
+        >
+          <input
+            v-model="item.checked"
+            :checked="item.checked"
+            type="checkbox"
+            class="checklist__item-status"
+          >
+          <input
+            v-model="item.text"
+            type="text"
+          >
         </li>
-        <li class="checklist__add" @click="addLine">+ Новый пункт</li>
+        <li
+          class="checklist__add"
+          @click="addLine"
+        >
+          + Новый пункт
+        </li>
       </ul>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import type { NoteProps } from '~~/shared/types/note';
+import type { ModelRef } from 'vue'
+import type { Note } from '~~/shared/types/note'
 
-const props = defineProps<NoteProps>()
-const model = reactive<NoteProps>(toRaw(props))
+// Сообщаем компилятору, что model.value получает значение(здесб в onMounted)
+const model = defineModel<Note>() as ModelRef<Note>
+
+onMounted(() => {
+  if (model.value === undefined) model.value = reactive({
+    title: '',
+    items: [],
+  })
+})
 
 function addLine() {
-  model.items.push({
+  console.log(model.value)
+  model.value.items.push({
     checked: false,
-    text: ''
+    text: '',
   })
+  console.log(model.value)
 }
 </script>
 

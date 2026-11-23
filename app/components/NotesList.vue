@@ -1,16 +1,28 @@
 <template>
   <ul class="list">
-    <li v-for="note in notes" :key="note.id" class="list__item">
-      <NotesList v-bind="note" style="pointer-events: none"/>
+    <li
+      v-for="note in list"
+      :key="note.id"
+      class="list__item"
+    >
+      <NoteItem
+        v-bind="note"
+        style="pointer-events: none"
+      />
     </li>
   </ul>
 </template>
 
 <script setup lang="ts">
-import type { NoteProps } from '~~/shared/types/note.ts';
-import NotesList from './NoteItem.vue';
+import NoteItem from './NoteItem.vue'
+import { useNoteStore } from '~/stores/note.ts'
 
-const notes = useFetch<NoteProps[]>('/api/notes').data.value
+const noteStore = useNoteStore()
+const { list } = storeToRefs(noteStore)
+
+onMounted(() => {
+  noteStore.fetchNotesList()
+})
 </script>
 
 <style lang="scss">

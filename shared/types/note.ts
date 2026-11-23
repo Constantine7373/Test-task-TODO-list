@@ -1,10 +1,10 @@
-interface NoteItem {
+interface NoteCheckListItem {
   text: string
   checked: boolean
 }
 
-export interface NoteProps {
-  id?: number
+export interface Note {
+  id: number
   title: string
-  items: NoteItem[] 
+  items: NoteCheckListItem[]
 }
