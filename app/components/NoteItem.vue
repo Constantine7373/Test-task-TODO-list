@@ -25,6 +25,15 @@
           type="text"
           :aria-label="`Текст пункта ${index + 1}`"
         >
+        <button
+          class="checklist__remove"
+          type="button"
+          :aria-label="`Удалить пункт ${index + 1}`"
+          title="Удалить пункт"
+          @click="removeLine(index)"
+        >
+          ×
+        </button>
       </li>
       <li>
         <button
@@ -50,6 +59,10 @@ function addLine() {
     text: '',
   })
 }
+
+function removeLine(index: number) {
+  model.value.items.splice(index, 1)
+}
 </script>
 
 <style lang="scss">
@@ -70,13 +83,28 @@ function addLine() {
     gap: 4px;
   }
 
-  &__add {
+  &__add,
+  &__remove {
     padding: 0;
     border: 0;
     background: none;
     color: inherit;
     font: inherit;
     cursor: pointer;
+  }
+
+  &__remove {
+    flex-shrink: 0;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 0.25rem;
+    color: #b91c1c;
+    font-size: 1.25rem;
+  }
+
+  &__remove:hover,
+  &__remove:focus-visible {
+    background: #b91c1c14;
   }
 
   &__item-status {
