@@ -1,4 +1,4 @@
-import type { Note } from '~~/shared/types/note'
+import type { Note, NoteDraft } from '~~/shared/types/note'
 
 export const useNoteStore = defineStore('note', () => {
   const notesList = ref<Note[]>([])
@@ -6,55 +6,60 @@ export const useNoteStore = defineStore('note', () => {
 
   const getNotesList = computed(() => notesList.value)
   const getNoteItem = computed(() => item.value)
+  let pendingListOperation: Promise<unknown> = Promise.resolve()
 
-  async function fetchNotesList() {
-    const { data, error } = await useFetch<Note[]>('/api/note')
-    if (!error.value && data.value) {
-      notesList.value = data.value
-    }
-    else throw error.value ?? 'Не удалось получить список TODOшек'
+  function runListOperation<T>(operation: () => Promise<T>): Promise<T> {
+    const result = pendingListOperation.then(operation)
+    pendingListOperation = result.catch(() => {})
+    return result
   }
 
-  async function createNote(note: Omit<Note, 'id'>) {
-    const { data, error } = await useFetch<Note>(`/api/note`, {
-      method: 'POST',
-      body: note,
+  function fetchNotesList() {
+    return runListOperation(async () => {
+      notesList.value = await $fetch<Note[]>('/api/note')
     })
-
-    if (!error.value && data.value) {
-      item.value = data.value
-    }
-    else throw error.value ?? 'Не удалось создать TODOшку'
   }
 
-  async function updateNote(note: Note) {
-    const { data, error } = await useFetch<Note>(`/api/note`, {
-      method: 'PUT',
-      body: note,
+  function saveNote({ title, items }: NoteDraft, id?: Note['id']) {
+    const body = { title, items: items.map(({ text, checked }) => ({ text, checked })) }
+    const isNewNote = id === undefined
+    const url = isNewNote ? '/api/note' : `/api/note/${id}`
+
+    return runListOperation(async () => {
+      const saved = await $fetch<Note>(url, {
+        method: isNewNote ? 'POST' : 'PUT',
+        body,
+      })
+      item.value = saved
+      notesList.value = [...notesList.value.filter(note => note.id !== saved.id), saved]
+        .sort((first, second) => first.id - second.id)
+      return saved
     })
-
-    if (!error.value && data.value) {
-      item.value = data.value
-    }
-    else throw error.value ?? 'Не удалось обновить TODOшку'
   }
 
-  async function getNote(id: Pick<Note, 'id'>) {
-    const { data, error } = await useFetch<Note>(`/api/note/${id}`)
-    if (!error.value && data.value) {
-      return data.value
-    }
-    else throw error.value ?? 'Не удалось получить TODOшку'
+  function createNote(draft: NoteDraft) {
+    return saveNote(draft)
   }
 
-  async function deleteNote(id: Pick<Note, 'id'>): Promise<Note> {
-    const { data, error } = await useFetch<Note>(`/api/note/${id}`, {
-      method: 'DELETE',
+  function updateNote(note: Note) {
+    return saveNote(note, note.id)
+  }
+
+  function getNote(id: Note['id']) {
+    return $fetch<Note>(`/api/note/${id}`)
+  }
+
+  function deleteNote(id: Note['id']) {
+    return runListOperation(async () => {
+      const deleted = await $fetch<Note>(`/api/note/${id}`, {
+        method: 'DELETE',
+      })
+      notesList.value = notesList.value.filter(note => note.id !== deleted.id)
+      if (item.value?.id === deleted.id) {
+        item.value = undefined
+      }
+      return deleted
     })
-    if (!error.value && data.value) {
-      return data.value
-    }
-    else throw error.value ?? 'Не удалось удалить TODOшку'
   }
 
   return {

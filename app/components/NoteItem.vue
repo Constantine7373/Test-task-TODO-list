@@ -1,62 +1,54 @@
 <template>
   <div class="note">
-    <template v-if="model">
-      <input
-        v-model="model.title"
-        class="note__title"
-        type="text"
-        placeholder="Введите заголовок"
-      >
+    <input
+      v-model="model.title"
+      class="note__title"
+      type="text"
+      placeholder="Введите заголовок"
+      aria-label="Заголовок заметки"
+    >
 
-      <ul class="note__checklist checklist">
-        <li
-          v-for="(item, index) in model.items"
-          :key="index"
-          class="checklist__item"
+    <ul class="note__checklist checklist">
+      <li
+        v-for="(item, index) in model.items"
+        :key="index"
+        class="checklist__item"
+      >
+        <input
+          v-model="item.checked"
+          type="checkbox"
+          class="checklist__item-status"
+          :aria-label="`Отметить пункт ${index + 1}`"
         >
-          <input
-            v-model="item.checked"
-            :checked="item.checked"
-            type="checkbox"
-            class="checklist__item-status"
-          >
-          <input
-            v-model="item.text"
-            type="text"
-          >
-        </li>
-        <li
+        <input
+          v-model="item.text"
+          type="text"
+          :aria-label="`Текст пункта ${index + 1}`"
+        >
+      </li>
+      <li>
+        <button
           class="checklist__add"
+          type="button"
           @click="addLine"
         >
           + Новый пункт
-        </li>
-      </ul>
-    </template>
+        </button>
+      </li>
+    </ul>
   </div>
 </template>
 
 <script setup lang="ts">
-import type { ModelRef } from 'vue'
-import type { Note, NoteDraft } from '~~/shared/types/note'
+import type { NoteDraft } from '~~/shared/types/note'
 
-// Сообщаем компилятору, что model.value получает значение(здесб в onMounted)
-const model = defineModel<Note | NoteDraft>() as ModelRef<Note | NoteDraft>
-
-onMounted(() => {
-  if (model.value === undefined) model.value = reactive({
-    title: '',
-    items: [],
-  })
-})
+const model = defineModel<NoteDraft>({ required: true })
 
 function addLine() {
-  console.log(model.value)
   model.value.items.push({
     checked: false,
     text: '',
   })
-  console.log(model.value)
 }
 </script>
 
@@ -79,6 +71,11 @@ function addLine() {
   }
 
   &__add {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
     cursor: pointer;
   }
 
