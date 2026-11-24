@@ -44,7 +44,7 @@
             aria-label="Удалить заметку"
             title="Удалить"
             :disabled="deletingIds.has(note.id)"
-            @click="deleteNote(note)"
+            @click="noteToDelete = note"
           >
             <svg
               viewBox="0 0 24 24"
@@ -81,10 +81,17 @@
       </p>
     </li>
   </ul>
+  <ConfirmDialog
+    :model-value="noteToDelete !== undefined"
+    :message="`Удалить заметку «${noteToDelete?.title.trim() || 'Без заголовка'}»?`"
+    :confirm-action="deleteNote"
+    @update:model-value="noteToDelete = undefined"
+  />
 </template>
 
 <script setup lang="ts">
 import type { Note } from '~~/shared/types/note'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import Btn from '~/components/buttons/Btn.vue'
 import { useNoteStore } from '~/stores/note'
 import { useNotificationsStore } from '~/stores/notifications'
@@ -95,6 +102,7 @@ const { list } = storeToRefs(noteStore)
 const previewLimit = 3
 const loadState = ref<'loading' | 'ready' | 'error'>('loading')
 const deletingIds = reactive(new Set<Note['id']>())
+const noteToDelete = shallowRef<Note>()
 
 onMounted(async () => {
   try {
@@ -107,9 +115,10 @@ onMounted(async () => {
   }
 })
 
-async function deleteNote({ id, title }: Note) {
+async function deleteNote() {
+  const id = noteToDelete.value?.id
+  if (id === undefined) return
   if (deletingIds.has(id)) return
-  if (!window.confirm(`Удалить заметку «${title.trim() || 'Без заголовка'}»?`)) return
 
   deletingIds.add(id)
   try {

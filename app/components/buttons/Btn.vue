@@ -38,6 +38,7 @@ a.btn {
   border-radius: 8px;
   background: none;
   box-shadow: none;
+  cursor: pointer;
 
   &._common {
     border-color: black;
