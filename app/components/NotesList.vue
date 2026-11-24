@@ -6,7 +6,7 @@
       class="list__item"
     >
       <NoteItem
-        v-bind="note"
+        :model-value="note"
         style="pointer-events: none"
       />
     </li>
@@ -16,12 +16,19 @@
 <script setup lang="ts">
 import NoteItem from './NoteItem.vue'
 import { useNoteStore } from '~/stores/note.ts'
+import { useNotificationsStore } from '~/stores/notifications'
 
 const noteStore = useNoteStore()
+const notificationStore = useNotificationsStore()
 const { list } = storeToRefs(noteStore)
 
-onMounted(() => {
-  noteStore.fetchNotesList()
+onMounted(async () => {
+  try {
+    await noteStore.fetchNotesList()
+  }
+  catch {
+    notificationStore.notify('error', 'Не удалось загрузить список заметок.')
+  }
 })
 </script>
 

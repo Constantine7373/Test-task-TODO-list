@@ -38,10 +38,10 @@
 
 <script setup lang="ts">
 import type { ModelRef } from 'vue'
-import type { Note } from '~~/shared/types/note'
+import type { Note, NoteDraft } from '~~/shared/types/note'
 
 // Сообщаем компилятору, что model.value получает значение(здесб в onMounted)
-const model = defineModel<Note>() as ModelRef<Note>
+const model = defineModel<Note | NoteDraft>() as ModelRef<Note | NoteDraft>
 
 onMounted(() => {
   if (model.value === undefined) model.value = reactive({
