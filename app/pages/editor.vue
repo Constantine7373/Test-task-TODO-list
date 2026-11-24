@@ -34,11 +34,16 @@
     <p v-else-if="loadError">
       {{ loadError }}
     </p>
-    <NoteItem
+    <fieldset
       v-else-if="draft"
-      v-model="draft"
-      class="editor__note"
-    />
+      :disabled="isBusy"
+      class="editor__fields"
+    >
+      <NoteItem
+        :model="draft"
+        @edit="editDraft"
+      />
+    </fieldset>
     <ConfirmDialog
       :model-value="pendingConfirmation !== undefined"
       :message="confirmMessage"
@@ -49,7 +54,11 @@
 </template>
 
 <script setup lang="ts">
-import type { Note, NoteDraft } from '~~/shared/types/note'
+import type { Note } from '~~/shared/types/note'
+import type { LocationQueryRaw } from 'vue-router'
+import type { EditorDraft, EditorEdit, SessionEvent } from '~/utils/editor-session'
+import { applyEdit } from '~/utils/editor-session'
+import { connectEditor } from '~/utils/connect-editor'
 import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import NoteItem from '~/components/NoteItem.vue'
 import Btn from '~/components/buttons/Btn.vue'
@@ -60,7 +69,7 @@ const notificationStore = useNotificationsStore()
 
 const route = useRoute()
 const router = useRouter()
-const draft = ref<NoteDraft>()
+const draft = ref<EditorDraft>()
 const noteId = ref<Note['id']>()
 const isLoading = ref(true)
 const isSaving = ref(false)
@@ -71,51 +80,105 @@ const pendingConfirmation = ref<'cancel' | 'delete'>()
 
 const confirmMessage = computed(() => pendingConfirmation.value === 'delete' ? 'Удалить эту заметку?' : 'Выйти из редактора? Несохранённые изменения будут потеряны.')
 const confirmAction = computed(() => pendingConfirmation.value === 'delete' ? deleteNote : cancelEditing)
-onMounted(() => {
-  watch(() => route.query.id, async (rawId, _, onCleanup) => {
-    if (noteId.value !== undefined && rawId === String(noteId.value)) return
+let connection: ReturnType<typeof connectEditor> | undefined
+let sessionKey: string | undefined
 
-    pendingConfirmation.value = undefined
-    noteId.value = undefined
-    loadError.value = ''
+function disconnect() {
+  connection?.close()
+  connection = undefined
+  sessionKey = undefined
+}
 
-    if (rawId === undefined) {
-      draft.value = { title: '', items: [] }
-      isLoading.value = false
-      return
-    }
+function receive(event: SessionEvent) {
+  if (event.type === 'ready') {
+    draft.value = event.draft
+    isLoading.value = false
+  }
+  else if (event.type === 'created') {
+    noteId.value = event.id
+    sessionKey = `note:${event.id}`
+    const query: LocationQueryRaw = { ...route.query, id: String(event.id) }
+    delete query.draftId
+    void router.replace({ query }).catch(() => notificationStore.notify('error', 'Не удалось обновить адрес заметки.'))
+  }
+  else if (event.type === 'deleted') {
+    disconnect()
+    draft.value = undefined
+    void router.replace('/').catch(() => notificationStore.notify('error', 'Не удалось открыть главную страницу.'))
+  }
+  else if (event.type === 'error') {
+    disconnect()
+    draft.value = undefined
+    isLoading.value = false
+    loadError.value = 'Не удалось открыть сессию заметки.'
+    notificationStore.notify('error', loadError.value)
+  }
+}
 
+async function openSession() {
+  const rawId = route.query.id
+  const rawDraftId = route.query.draftId
+  if (rawId === undefined && !(typeof rawDraftId === 'string' && rawDraftId.length)) {
+    disconnect()
     draft.value = undefined
     isLoading.value = true
+    await router.replace({ query: { ...route.query, draftId: crypto.randomUUID() } })
+    return
+  }
 
-    let active = true
-    onCleanup(() => {
-      active = false
-    })
+  const id = rawId === undefined ? undefined : Number(rawId)
+  const key = id === undefined ? `draft:${rawDraftId}` : `note:${id}`
+  if (sessionKey === key) return
+  disconnect()
+  sessionKey = key
+  pendingConfirmation.value = undefined
+  noteId.value = undefined
+  loadError.value = ''
+  draft.value = undefined
+  isLoading.value = true
 
-    try {
-      const id = typeof rawId === 'string' && /^\d+$/.test(rawId) ? Number(rawId) : NaN
-      if (!Number.isSafeInteger(id) || id < 1) {
-        throw new Error('Invalid note ID')
-      }
-
-      const note = await noteStore.getNote(id)
-      if (!active) return
-
-      noteId.value = note.id
-      draft.value = { title: note.title, items: note.items.map(item => ({ ...item })) }
+  try {
+    if (id !== undefined && (typeof rawId !== 'string' || !/^\d+$/.test(rawId) || !Number.isSafeInteger(id) || id < 1))
+      throw new Error('Invalid note ID')
+    if (typeof SharedWorker === 'function') {
+      connection = connectEditor(key, id, (event) => {
+        if (event.type === 'ready') noteId.value = id ?? noteId.value
+        receive(event)
+      })
     }
-    catch {
-      if (!active) return
+    else {
+      const note = id === undefined ? { title: '', items: [] } : await noteStore.getNote(id)
+      if (sessionKey !== key) return
+      noteId.value = id
+      receive({ type: 'ready', draft: { title: note.title, items: note.items.map(item => ({ ...item, key: crypto.randomUUID() })) } })
+    }
+  }
+  catch {
+    if (sessionKey === key) receive({ type: 'error' })
+  }
+}
 
-      loadError.value = 'Не удалось загрузить заметку.'
-      notificationStore.notify('error', loadError.value)
-    }
-    finally {
-      if (active) isLoading.value = false
-    }
-  }, { immediate: true })
+function resume(event: PageTransitionEvent) {
+  if (event.persisted) void openSession()
+}
+
+onMounted(() => {
+  watch([() => route.query.id, () => route.query.draftId], openSession, { immediate: true })
+  window.addEventListener('pagehide', disconnect)
+  window.addEventListener('pageshow', resume)
 })
+
+onBeforeUnmount(() => {
+  disconnect()
+  window.removeEventListener('pagehide', disconnect)
+  window.removeEventListener('pageshow', resume)
+})
+
+function editDraft(edit: EditorEdit) {
+  if (!draft.value || isBusy.value) return
+  if (connection) connection.edit(edit)
+  else applyEdit(draft.value, edit)
+}
 
 async function saveNote() {
   const currentDraft = draft.value
@@ -130,11 +193,10 @@ async function saveNote() {
       ? await noteStore.createNote(currentDraft)
       : await noteStore.updateNote({ ...currentDraft, id })
 
-    if (id === undefined && draft.value === currentDraft && router.currentRoute.value === currentRoute) {
-      noteId.value = saved.id
-      await router.replace({ query: { ...route.query, id: String(saved.id) } }).catch(() => {
-        notificationStore.notify('error', 'Не удалось обновить адрес заметки.')
-      })
+    if (id === undefined && router.currentRoute.value === currentRoute) {
+      const event = { type: 'created', id: saved.id } as const
+      if (connection) connection.send(event)
+      else receive(event)
     }
 
     notificationStore.notify('success', id === undefined ? 'Заметка создана.' : 'Изменения сохранены.')
@@ -165,11 +227,8 @@ async function deleteNote() {
     notificationStore.notify('success', 'Заметка удалена.')
 
     if (router.currentRoute.value === currentRoute) {
-      draft.value = undefined
-      noteId.value = undefined
-      await router.replace('/').catch(() => {
-        notificationStore.notify('error', 'Не удалось открыть главную страницу.')
-      })
+      if (connection) connection.send({ type: 'deleted' })
+      else receive({ type: 'deleted' })
     }
   }
   catch {
@@ -180,3 +239,12 @@ async function deleteNote() {
   }
 }
 </script>
+
+<style scoped>
+.editor__fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+</style>

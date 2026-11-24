@@ -1,36 +1,41 @@
 <template>
   <div class="note">
     <input
-      v-model="model.title"
+      :value="model.title"
       class="note__title"
       type="text"
       placeholder="Введите заголовок"
       aria-label="Заголовок заметки"
+      @input="updateText($event)"
+      @compositionend="updateText($event)"
     >
 
     <ul class="note__checklist checklist">
       <li
         v-for="(item, index) in model.items"
-        :key="index"
+        :key="item.key"
         class="checklist__item"
       >
         <input
-          v-model="item.checked"
+          :checked="item.checked"
           type="checkbox"
           class="checklist__item-status"
           :aria-label="`Отметить пункт ${index + 1}`"
+          @change="emit('edit', { type: 'checked', key: item.key, value: ($event.target as HTMLInputElement).checked })"
         >
         <input
-          v-model="item.text"
+          :value="item.text"
           type="text"
           :aria-label="`Текст пункта ${index + 1}`"
+          @input="updateText($event, item.key)"
+          @compositionend="updateText($event, item.key)"
         >
         <button
           class="checklist__remove"
           type="button"
           :aria-label="`Удалить пункт ${index + 1}`"
           title="Удалить пункт"
-          @click="removeLine(index)"
+          @click="emit('edit', { type: 'remove', key: item.key })"
         >
           ×
         </button>
@@ -49,19 +54,19 @@
 </template>
 
 <script setup lang="ts">
-import type { NoteDraft } from '~~/shared/types/note'
+import type { EditorDraft, EditorEdit } from '~/utils/editor-session'
 
-const model = defineModel<NoteDraft>({ required: true })
+defineProps<{ model: EditorDraft }>()
+const emit = defineEmits<{ edit: [edit: EditorEdit] }>()
 
 function addLine() {
-  model.value.items.push({
-    checked: false,
-    text: '',
-  })
+  emit('edit', { type: 'add', item: { key: crypto.randomUUID(), checked: false, text: '' } })
 }
 
-function removeLine(index: number) {
-  model.value.items.splice(index, 1)
+function updateText(event: Event, key?: string) {
+  if ((event as InputEvent).isComposing) return
+  const value = (event.target as HTMLInputElement).value
+  emit('edit', key === undefined ? { type: 'title', value } : { type: 'text', key, value })
 }
 </script>
 
