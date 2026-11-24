@@ -1,21 +1,37 @@
 <template>
-  <button :class="['btn', `_${type}`]">
+  <NuxtLink
+    v-if="to !== undefined"
+    :to="to"
+    :class="['btn', `_${type}`]"
+  >
+    <slot />
+  </NuxtLink>
+  <button
+    v-else
+    :class="['btn', `_${type}`]"
+  >
     <slot />
   </button>
 </template>
 
 <script setup lang="ts">
-import type { RouteLocationAsRelativeGeneric, RouteLocationAsPathGeneric } from 'vue-router'
+import type { NuxtLinkProps } from '#app'
 
 withDefaults(defineProps<{
   type?: 'common' | 'critical'
-  to?: string | RouteLocationAsRelativeGeneric | RouteLocationAsPathGeneric
+  to?: NuxtLinkProps['to']
 }>(), {
   type: 'common',
 })
 </script>
 
 <style lang="scss">
+a.btn {
+  display: inline-block;
+  color: inherit;
+  text-decoration: none;
+}
+
 .btn {
   padding: 4px 8px;
   border: 1px solid;

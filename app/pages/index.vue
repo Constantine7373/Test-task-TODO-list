@@ -1,7 +1,9 @@
 <template>
   <div>
     <h1>Заметки</h1>
-    <NuxtLink to="/editor"><Btn>Создать заметку</Btn></NuxtLink>
+    <Btn to="/editor">
+      Создать заметку
+    </Btn>
     <NotesList />
   </div>
 </template>
