@@ -1,5 +1,7 @@
 <template>
-  <div
+  <TransitionGroup
+    name="notification"
+    tag="div"
     class="notifications"
     role="log"
     aria-label="Уведомления"
@@ -19,7 +21,7 @@
         ×
       </button>
     </div>
-  </div>
+  </TransitionGroup>
 </template>
 
 <script setup lang="ts">
@@ -33,11 +35,12 @@ const { notifications } = storeToRefs(notificationStore)
 .notifications {
   position: fixed;
   inset-block-start: 1rem;
-  inset-inline-end: 1rem;
+  inset-inline: 0;
   z-index: 1000;
   display: grid;
   gap: 0.5rem;
   width: min(24rem, calc(100% - 2rem));
+  margin-inline: auto;
   max-height: calc(100dvh - 2rem);
   overflow-y: auto;
 }
@@ -60,6 +63,21 @@ const { notifications } = storeToRefs(notificationStore)
 .notification--error {
   color: #7f1d1d;
   background: #fef2f2;
+}
+
+.notification-leave-active {
+  transition: opacity 250ms ease-out;
+  pointer-events: none;
+}
+
+.notification-leave-to {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notification-leave-active {
+    transition: none;
+  }
 }
 
 .notification p {
