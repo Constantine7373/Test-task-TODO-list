@@ -1,6 +1,6 @@
-import type { NoteProps } from '#shared/types/note'
+import type { Note } from '#shared/types/note'
 
-const mock: NoteProps[] = [
+const mock: Note[] = [
 ]
 
 export default defineEventHandler(() => mock)

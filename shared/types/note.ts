@@ -3,8 +3,11 @@ interface NoteCheckListItem {
   checked: boolean
 }
 
-export interface Note {
-  id: number
+export interface NoteDraft {
   title: string
   items: NoteCheckListItem[]
+}
+
+export interface Note extends NoteDraft {
+  id: number
 }

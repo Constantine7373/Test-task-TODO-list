@@ -1,0 +1,14 @@
+import { sql } from 'drizzle-orm'
+import { check, jsonb, pgTable, serial, text } from 'drizzle-orm/pg-core'
+import type { Note } from '../../../shared/types/note'
+
+export const note = pgTable('note', {
+  id: serial('id').primaryKey(),
+  title: text('title').notNull(),
+  items: jsonb('items').$type<Note['items']>().notNull().default([]),
+}, table => [
+  check('note_has_content', sql`
+    ${table.title} ~ '[^[:space:]]'
+    or (jsonb_typeof(${table.items}) = 'array' and ${table.items} <> '[]'::jsonb)
+  `),
+])
