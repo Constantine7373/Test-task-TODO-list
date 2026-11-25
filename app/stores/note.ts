@@ -20,6 +20,17 @@ export const useNoteStore = defineStore('note', () => {
     })
   }
 
+  function recordSaved(saved: Note) {
+    item.value = saved
+    notesList.value = [...notesList.value.filter(note => note.id !== saved.id), saved]
+      .sort((first, second) => first.id - second.id)
+  }
+
+  function recordDeleted(deleted: Note) {
+    notesList.value = notesList.value.filter(note => note.id !== deleted.id)
+    if (item.value?.id === deleted.id) item.value = undefined
+  }
+
   function saveNote({ title, items }: NoteDraft, id?: Note['id']) {
     const body = { title, items: items.map(({ text, checked }) => ({ text, checked })) }
     const isNewNote = id === undefined
@@ -30,9 +41,7 @@ export const useNoteStore = defineStore('note', () => {
         method: isNewNote ? 'POST' : 'PUT',
         body,
       })
-      item.value = saved
-      notesList.value = [...notesList.value.filter(note => note.id !== saved.id), saved]
-        .sort((first, second) => first.id - second.id)
+      recordSaved(saved)
       return saved
     })
   }
@@ -54,10 +63,7 @@ export const useNoteStore = defineStore('note', () => {
       const deleted = await $fetch<Note>(`/api/note/${id}`, {
         method: 'DELETE',
       })
-      notesList.value = notesList.value.filter(note => note.id !== deleted.id)
-      if (item.value?.id === deleted.id) {
-        item.value = undefined
-      }
+      recordDeleted(deleted)
       return deleted
     })
   }
@@ -69,6 +75,8 @@ export const useNoteStore = defineStore('note', () => {
     fetchNotesList,
     updateNote,
     deleteNote,
+    recordSaved,
+    recordDeleted,
     getNote,
   } as const
 })

@@ -1,14 +1,12 @@
 <template>
   <div class="note">
-    <input
+    <EditorTextInput
       :value="model.title"
       class="note__title"
-      type="text"
       placeholder="Введите заголовок"
       aria-label="Заголовок заметки"
-      @input="updateText($event)"
-      @compositionend="updateText($event)"
-    >
+      @edit="emit('edit', { type: 'title', delta: $event })"
+    />
 
     <ul class="note__checklist checklist">
       <li
@@ -23,13 +21,11 @@
           :aria-label="`Отметить пункт ${index + 1}`"
           @change="emit('edit', { type: 'checked', key: item.key, value: ($event.target as HTMLInputElement).checked })"
         >
-        <input
+        <EditorTextInput
           :value="item.text"
-          type="text"
           :aria-label="`Текст пункта ${index + 1}`"
-          @input="updateText($event, item.key)"
-          @compositionend="updateText($event, item.key)"
-        >
+          @edit="emit('edit', { type: 'text', key: item.key, delta: $event })"
+        />
         <button
           class="checklist__remove"
           type="button"
@@ -61,12 +57,6 @@ const emit = defineEmits<{ edit: [edit: EditorEdit] }>()
 
 function addLine() {
   emit('edit', { type: 'add', item: { key: crypto.randomUUID(), checked: false, text: '' } })
-}
-
-function updateText(event: Event, key?: string) {
-  if ((event as InputEvent).isComposing) return
-  const value = (event.target as HTMLInputElement).value
-  emit('edit', key === undefined ? { type: 'title', value } : { type: 'text', key, value })
 }
 </script>
 
