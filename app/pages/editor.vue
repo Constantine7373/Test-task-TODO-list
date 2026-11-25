@@ -42,6 +42,7 @@
       <NoteItem
         :model="draft"
         @edit="editDraft"
+        @focusout="finishText"
       />
     </fieldset>
     <p
@@ -64,6 +65,7 @@ import type { Note } from '~~/shared/types/note'
 import type { LocationQueryRaw } from 'vue-router'
 import type { EditorDraft, EditorEdit, SessionEvent } from '~/utils/editor-session'
 import { applyEdit } from '~/utils/editor-session'
+import { EditorHistory } from '~/utils/editor-history'
 import { connectEditor } from '~/utils/connect-editor'
 import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import NoteItem from '~/components/NoteItem.vue'
@@ -91,8 +93,11 @@ const confirmMessage = computed(() => pendingConfirmation.value === 'delete' ? '
 const confirmAction = computed(() => pendingConfirmation.value === 'delete' ? deleteNote : cancelEditing)
 let connection: ReturnType<typeof connectEditor> | undefined
 let sessionKey: string | undefined
+let localHistory: EditorHistory | undefined
 
 function disconnect() {
+  localHistory?.reset()
+  localHistory = undefined
   connection?.close()
   connection = undefined
   sessionKey = undefined
@@ -182,6 +187,7 @@ async function openSession() {
       const note = id === undefined ? { title: '', items: [] } : await noteStore.getNote(id)
       if (sessionKey !== key) return
       noteId.value = id
+      localHistory = new EditorHistory()
       writable.value = true
       receive({ type: 'ready', revision: 0, draft: { title: note.title, items: note.items.map(item => ({ ...item, key: crypto.randomUUID() })) } })
     }
@@ -209,7 +215,13 @@ onBeforeUnmount(() => {
 
 function editDraft(edit: EditorEdit) {
   if (!draft.value || locked.value) return
-  if (!connection || connection.edit(edit)) applyEdit(draft.value, edit)
+  if (localHistory) localHistory.apply(draft.value, edit)
+  else if (connection?.edit(edit)) applyEdit(draft.value, edit)
+}
+
+function finishText() {
+  connection?.history('finishText')
+  localHistory?.finishText()
 }
 
 async function saveNote() {
@@ -219,12 +231,15 @@ async function saveNote() {
 
   const id = noteId.value
   const currentRoute = router.currentRoute.value
+  const history = localHistory
+  history?.finishText()
   isSaving.value = true
 
   try {
     const saved = id === undefined
       ? await noteStore.createNote(currentDraft)
       : await noteStore.updateNote({ ...currentDraft, id })
+    history?.reset()
 
     if (id === undefined && router.currentRoute.value === currentRoute) {
       showSavedId(saved.id)
@@ -242,7 +257,8 @@ async function saveNote() {
 
 async function cancelEditing() {
   if (locked.value && !loadError.value) return
-
+  connection?.history('resetHistory')
+  localHistory?.reset()
   await router.push('/')
 }
 

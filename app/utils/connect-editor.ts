@@ -72,6 +72,9 @@ export function connectEditor(key: string, id: number | undefined, receive: (eve
       send({ type: 'edit', edit, requestId: granted })
       return true
     },
+    history(command: 'finishText' | 'resetHistory' | 'undo' | 'redo') {
+      if (granted !== undefined && canWrite()) send({ type: command, requestId: granted })
+    },
     persist(action: 'save' | 'delete') {
       if (granted === undefined || !canWrite()) return
       busy = true

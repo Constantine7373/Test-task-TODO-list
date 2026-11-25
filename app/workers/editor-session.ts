@@ -1,15 +1,19 @@
 import type { Note, NoteDraft } from '~~/shared/types/note'
 import type { EditorDraft, SessionEvent, SessionRequest } from '../utils/editor-session'
-import { applyEdit } from '../utils/editor-session'
+import { EditorHistory } from '../utils/editor-history.ts'
 
+/** Общий для вкладок черновик одной заметки, его история и состояние права ввода. */
 interface Session {
   key: string
   id?: number
   revision: number
+  history: EditorHistory
   ports: Set<MessagePort>
+  /** Ожидающие запросы активации. У каждого порта может быть один актуальный запрос. */
   requests: Map<MessagePort, number>
   owner?: { port: MessagePort, requestId: number }
   busy: boolean
+  /** Вкладки, открытые во время загрузки, ждут один и тот же черновик. */
   ready: Promise<EditorDraft>
   draft?: EditorDraft
 }
@@ -46,6 +50,7 @@ function release(session: Session, port: MessagePort, requestId?: number) {
   if (requestId === undefined || session.requests.get(port) === requestId) session.requests.delete(port)
   const owner = session.owner
   if (owner?.port !== port || (requestId !== undefined && owner.requestId !== requestId)) return
+  session.history.finishText()
   session.owner = undefined
   if (session.draft) broadcast(session, { type: 'ready', draft: session.draft, revision: session.revision })
   grantNext(session)
@@ -59,6 +64,7 @@ async function persist(session: Session, port: MessagePort, action: 'save' | 'de
   const draft = session.draft!
   const id = session.id
   session.busy = true
+  session.history.finishText()
   broadcast(session, { type: 'busy', value: true })
   try {
     const url = id === undefined ? '/api/note' : `/api/note/${id}`
@@ -72,6 +78,7 @@ async function persist(session: Session, port: MessagePort, action: 'save' | 'de
     const response = await fetch(url, options)
     if (!response.ok) throw new Error('Note request failed')
     const note: Note = await response.json()
+    session.history.reset()
     if (action === 'delete') {
       sessions.delete(session.key)
       session.draft = undefined
@@ -113,41 +120,59 @@ self.addEventListener('connect', (event: Event) => {
   port.addEventListener('close', leave)
   port.onmessage = async ({ data }: MessageEvent<SessionRequest>) => {
     if (data.type === 'join' && !session) {
+      // Первый порт создаёт сессию, остальные подключаются к существующему черновику.
       session = sessions.get(data.key)
       if (!session) {
-        session = { key: data.key, id: data.id, revision: 0, ports: new Set(), requests: new Map(), busy: false, ready: loadDraft(data.id) }
+        session = { key: data.key, id: data.id, revision: 0, history: new EditorHistory(), ports: new Set(), requests: new Map(), busy: false, ready: loadDraft(data.id) }
         sessions.set(data.key, session)
       }
       session.ports.add(port)
       const joined = session
       try {
         const draft = await joined.ready
+        // Вкладка могла уйти, пока загружалась заметка.
         if (session !== joined) return
         joined.draft = draft
         send(port, { type: 'ready', draft, revision: joined.revision })
         send(port, { type: 'busy', value: joined.busy })
       }
       catch {
+        // После ошибки загрузки освобождаем порт и удаляем сессию, если она пуста.
         send(port, { type: 'error' })
         leave()
       }
     }
+    // При выходе владелец передаёт право ввода следующей ожидающей вкладке.
     else if (data.type === 'leave') leave()
     else if (session?.draft && data.type !== 'join') {
       if (data.type === 'activate') {
+        // Запрос остаётся в очереди, пока занят редактор или выполняется запрос к API.
         session.requests.set(port, data.requestId)
         grantNext(session)
       }
+      // ID позволяет отозвать запрос или вернуть выданное право даже при быстром переключении вкладок.
       else if (data.type === 'release') release(session, port, data.requestId)
+      // Воркер принимает команды только от текущего владельца и только после завершения запроса к API.
       else if (!session.busy && session.owner?.port === port && session.owner.requestId === data.requestId) {
         if (data.type === 'edit') {
-          applyEdit(session.draft, data.edit)
+          // Ревизия растёт только при изменении черновика. Инициатор уже применил правку локально.
+          if (!session.history.apply(session.draft, data.edit)) return
           session.revision++
           for (const peer of session.ports) {
             if (peer !== port) send(peer, { type: 'edit', edit: data.edit, revision: session.revision })
           }
         }
+        // Потеря фокуса завершает группу ввода до истечения паузы в 700 мс.
+        else if (data.type === 'finishText') session.history.finishText()
+        // При подтверждённой отмене редактирования очищаем обе ветки истории.
+        else if (data.type === 'resetHistory') session.history.reset()
+        else if (data.type === 'undo' || data.type === 'redo') {
+          // Шаг применяет воркер, поэтому результат нужен всем вкладкам, включая инициатора.
+          const edit = session.history.travel(session.draft, data.type)
+          if (edit) broadcast(session, { type: 'edit', edit, revision: ++session.revision })
+        }
         else if (data.type === 'save' || (data.type === 'delete' && session.id !== undefined)) {
+          // Для нового черновика сохранение создаёт заметку. Удаление доступно после получения ID.
           await persist(session, port, data.type)
         }
       }
