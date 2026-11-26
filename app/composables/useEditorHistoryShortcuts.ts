@@ -1,14 +1,19 @@
 import type { Ref } from 'vue'
 
+/** Подключает сочетания Ctrl+Z и Ctrl+Shift+Z на время жизни редактора. */
 export function useEditorHistoryShortcuts(
   editor: Readonly<Ref<HTMLElement | null>>,
   dialogOpen: Readonly<Ref<boolean>>,
   travel: (direction: 'undo' | 'redo') => void,
 ) {
+  /** Передаёт подходящее сочетание в историю редактора и подавляет встроенную отмену браузера. */
   function onHistoryKey(event: KeyboardEvent) {
+    // Во время составного ввода (IME) клавиатурой управляет метод ввода.
     if (event.defaultPrevented || event.isComposing || !event.ctrlKey || event.altKey || event.metaKey) return
+    // Физическая клавиша Z позволяет использовать сочетание и в русской раскладке.
     if (event.code !== 'KeyZ' && event.key.toLowerCase() !== 'z') return
     if (dialogOpen.value || !(event.target instanceof Node)) return
+    // При отсутствии фокуса в конкретном поле событие может прийти от body или корня документа.
     if (!editor.value?.contains(event.target) && event.target !== document.body && event.target !== document.documentElement) return
     event.preventDefault()
     // Команда попадёт в тот же порт сразу за вводом, даже если состояние кнопок ещё в пути.

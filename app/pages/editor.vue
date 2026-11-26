@@ -31,7 +31,7 @@
       </Btn>
       <Btn
         :disabled="locked && !loadFailed"
-        @click="pendingConfirmation = 'cancel'"
+        @click="confirmCancelEditing"
       >
         Отменить редактирование
       </Btn>
@@ -39,7 +39,7 @@
         v-if="noteId !== undefined"
         type="critical"
         :disabled="locked"
-        @click="pendingConfirmation = 'delete'"
+        @click="confirmDeleteNote"
       >
         Удалить
       </Btn>
@@ -71,20 +71,14 @@
     >
       {{ workerBusy ? 'Выполняется запрос…' : 'Ожидание права редактирования…' }}
     </p>
-    <ConfirmDialog
-      :model-value="dialogOpen"
-      :message="confirmMessage"
-      :confirm-action="confirmAction"
-      @update:model-value="pendingConfirmation = undefined"
-    />
   </div>
 </template>
 
 <script setup lang="ts">
 import type { LocationQueryRaw } from 'vue-router'
-import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import NoteItem from '~/components/NoteItem.vue'
 import Btn from '~/components/buttons/Btn.vue'
+import { useConfirmDialog } from '~/composables/useConfirmDialog'
 import { useEditorHistoryShortcuts } from '~/composables/useEditorHistoryShortcuts'
 import { useEditorSession } from '~/composables/useEditorSession'
 
@@ -92,8 +86,8 @@ const route = useRoute()
 const router = useRouter()
 const notificationStore = useNotificationsStore()
 const editor = useTemplateRef('editor')
-const pendingConfirmation = ref<'cancel' | 'delete'>()
-const dialogOpen = computed(() => pendingConfirmation.value !== undefined)
+const { isOpen: dialogOpen, open: openConfirmation, close: closeConfirmation } = useConfirmDialog()
+const recoveryDialog = useConfirmDialog()
 
 const target = computed(() => {
   const { id, draftId } = route.query
@@ -109,7 +103,7 @@ const target = computed(() => {
 const openError = 'Не удалось открыть сессию заметки.'
 const {
   draft, noteId, isLoading, loadFailed, writable, workerBusy, locked, canUndo, canRedo, pendingHistory,
-  editDraft, travel, finishText, resetHistory, saveNote, deleteNote,
+  editDraft, travel, finishText, resetHistory, saveNote, deleteNote, recoveryOpen, resolveRecovery,
 } = useEditorSession(target, {
   onNewDraft() {
     return router.replace({ query: { ...route.query, draftId: crypto.randomUUID() } })
@@ -133,19 +127,48 @@ const {
       update: 'Не удалось сохранить изменения.',
       save: 'Не удалось сохранить заметку.',
       delete: 'Не удалось удалить заметку.',
+      storage: 'Не удалось прочитать или сохранить локальный черновик.',
     }
     notificationStore.notify('error', messages[action])
   },
 })
 
 watch([writable, isLoading], ([canWrite, loading]) => {
-  if (!canWrite || loading) pendingConfirmation.value = undefined
+  if (!canWrite || loading) closeConfirmation()
+}, { flush: 'sync' })
+
+watch(recoveryOpen, (open) => {
+  if (!open) {
+    recoveryDialog.close()
+    return
+  }
+
+  recoveryDialog.open({
+    message: 'Восстановить несохранённый черновик этой заметки?',
+    confirmText: 'Восстановить',
+    cancelText: 'Удалить черновик',
+    requireChoice: true,
+    closeOnAnswer: false,
+    confirmAction: () => resolveRecovery(true),
+    cancelAction: () => resolveRecovery(false),
+  })
 }, { flush: 'sync' })
 
 useEditorHistoryShortcuts(editor, dialogOpen, travel)
 
-const confirmMessage = computed(() => pendingConfirmation.value === 'delete' ? 'Удалить эту заметку?' : 'Выйти из редактора? Несохранённые изменения будут потеряны.')
-const confirmAction = computed(() => pendingConfirmation.value === 'delete' ? deleteNote : cancelEditing)
+function confirmDeleteNote() {
+  openConfirmation({
+    message: 'Удалить эту заметку?',
+    confirmAction: deleteNote,
+  })
+}
+
+function confirmCancelEditing() {
+  openConfirmation({
+    message: 'Выйти из редактора? Несохранённые изменения будут потеряны.',
+    confirmAction: cancelEditing,
+  })
+}
 
 async function cancelEditing() {
   if (locked.value && !loadFailed.value) return

@@ -3,20 +3,23 @@
     ref="dialog"
     class="confirm-dialog"
     :aria-labelledby="messageId"
-    @cancel.prevent="cancel"
+    @cancel.prevent="!options?.requireChoice && emit('answer', false)"
   >
     <p :id="messageId">
-      {{ message }}
+      {{ options?.message }}
     </p>
     <div class="confirm-dialog__actions">
-      <Btn @click="runAction(confirmAction)">
-        {{ confirmText }}
+      <Btn
+        :autofocus="options?.requireChoice"
+        @click="emit('answer', true)"
+      >
+        {{ options?.confirmText ?? 'Да' }}
       </Btn>
       <Btn
-        autofocus
-        @click="cancel"
+        :autofocus="!options?.requireChoice"
+        @click="emit('answer', false)"
       >
-        {{ cancelText }}
+        {{ options?.cancelText ?? 'Нет' }}
       </Btn>
     </div>
   </dialog>
@@ -24,46 +27,21 @@
 
 <script setup lang="ts">
 import Btn from '~/components/buttons/Btn.vue'
+import type { ConfirmDialogOptions } from '~/composables/useConfirmDialog'
 
-type DialogAction = () => void | Promise<void>
-
-const props = withDefaults(defineProps<{
-  message: string
-  confirmText?: string
-  cancelText?: string
-  confirmAction: DialogAction
-  cancelAction?: DialogAction
-}>(), {
-  confirmText: 'Да',
-  cancelText: 'Нет',
-})
-
-const open = defineModel<boolean>({ required: true })
+const props = defineProps<{ options?: ConfirmDialogOptions }>()
+const emit = defineEmits<{ answer: [confirmed: boolean] }>()
 const dialog = useTemplateRef<HTMLDialogElement>('dialog')
 const messageId = useId()
 
 watchEffect(() => {
   const element = dialog.value
-  if (!element || element.open === open.value) return
+  const open = props.options !== undefined
+  if (!element || element.open === open) return
 
-  if (open.value) element.showModal()
+  if (open) element.showModal()
   else element.close()
 }, { flush: 'post' })
-
-function runAction(action?: DialogAction) {
-  if (!open.value) return
-
-  try {
-    return action?.()
-  }
-  finally {
-    open.value = false
-  }
-}
-
-function cancel() {
-  return runAction(props.cancelAction)
-}
 </script>
 
 <style scoped>

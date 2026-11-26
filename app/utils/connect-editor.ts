@@ -1,6 +1,6 @@
-import type { EditorEdit, SessionEvent, SessionRequest } from './editor-session'
+import type { EditorEdit, SessionEvent, SessionRequest, StoredDraft } from './editor-session'
 
-export function connectEditor(key: string, id: number | undefined, receive: (event: SessionEvent) => void, setWritable: (value: boolean) => void) {
+export function connectEditor(key: string, id: number | undefined, receive: (event: SessionEvent) => void, setWritable: (value: boolean) => void, stored?: StoredDraft) {
   const worker = new SharedWorker(new URL('../workers/editor-session.ts', import.meta.url), { type: 'module' })
   const { port } = worker
   let ready = false
@@ -22,10 +22,10 @@ export function connectEditor(key: string, id: number | undefined, receive: (eve
   }
 
   function release() {
+    setWritable(false)
     if (requested !== undefined) send({ type: 'release', requestId: requested })
     requested = undefined
     granted = undefined
-    setWritable(false)
   }
 
   function updateFocus() {
@@ -43,7 +43,7 @@ export function connectEditor(key: string, id: number | undefined, receive: (eve
         if (requested === data.requestId) requested = undefined
         return
       }
-      receive({ type: 'ready', draft: data.draft, revision: data.revision })
+      receive({ ...data, type: 'ready' })
       granted = data.requestId
       setWritable(canWrite())
     }
@@ -63,9 +63,14 @@ export function connectEditor(key: string, id: number | undefined, receive: (eve
   window.addEventListener('focus', updateFocus)
   window.addEventListener('blur', release)
   document.addEventListener('visibilitychange', updateFocus)
-  send({ type: 'join', key, id })
+  send({ type: 'join', key, id, stored })
 
   return {
+    recover(restore: boolean) {
+      if (granted === undefined || !canWrite()) return false
+      send({ type: restore ? 'restore' : 'discardStored', requestId: granted })
+      return true
+    },
     edit(edit: EditorEdit) {
       if (granted === undefined || !canWrite()) return false
       // Edits and the eventual release travel in FIFO order on this port.

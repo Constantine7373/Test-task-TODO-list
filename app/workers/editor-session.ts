@@ -1,9 +1,11 @@
 import type { Note, NoteDraft } from '~~/shared/types/note'
-import type { EditorDraft, SessionEvent, SessionRequest } from '../utils/editor-session'
+import type { EditorDraft, SessionEvent, SessionRequest, StoredDraft } from '../utils/editor-session'
+import { sameNote } from '../utils/editor-session.ts'
 import { EditorHistory } from '../utils/editor-history.ts'
 
 /** Общий для вкладок черновик одной заметки, его история и состояние права ввода. */
 interface Session {
+  sessionId: string
   key: string
   id?: number
   revision: number
@@ -16,6 +18,8 @@ interface Session {
   /** Вкладки, открытые во время загрузки, ждут один и тот же черновик. */
   ready: Promise<EditorDraft>
   draft?: EditorDraft
+  base?: NoteDraft
+  stored?: StoredDraft
 }
 
 const sessions = new Map<string, Session>()
@@ -49,7 +53,11 @@ function grantNext(session: Session) {
   const [port, requestId] = next
   session.requests.delete(port)
   session.owner = { port, requestId }
-  send(port, { type: 'grant', draft: session.draft, revision: session.revision, requestId })
+  send(port, { ...snapshot(session), type: 'grant', requestId })
+}
+
+function snapshot(session: Session) {
+  return { type: 'ready', sessionId: session.sessionId, draft: session.draft!, base: session.base!, revision: session.revision, recoveryPending: !!session.stored } as const
 }
 
 function release(session: Session, port: MessagePort, requestId?: number) {
@@ -58,7 +66,7 @@ function release(session: Session, port: MessagePort, requestId?: number) {
   if (owner?.port !== port || (requestId !== undefined && owner.requestId !== requestId)) return
   session.history.finishText()
   session.owner = undefined
-  if (session.draft) broadcast(session, { type: 'ready', draft: session.draft, revision: session.revision })
+  if (session.draft) broadcast(session, snapshot(session))
   grantNext(session)
 }
 
@@ -84,6 +92,7 @@ async function persist(session: Session, port: MessagePort, action: 'save' | 'de
     const response = await fetch(url, options)
     if (!response.ok) throw new Error('Note request failed')
     const note: Note = await response.json()
+    session.base = note
     session.history.reset()
     publishHistory(session)
     if (action === 'delete') {
@@ -98,7 +107,7 @@ async function persist(session: Session, port: MessagePort, action: 'save' | 'de
       session.id = note.id
       sessions.set(session.key, session)
     }
-    for (const peer of session.ports) send(peer, { type: action === 'delete' ? 'deleted' : 'saved', note, own: peer === port })
+    for (const peer of session.ports) send(peer, { type: action === 'delete' ? 'deleted' : 'saved', note, own: peer === port, revision: session.revision })
   }
   catch {
     send(port, { type: 'failed', action })
@@ -130,7 +139,18 @@ self.addEventListener('connect', (event: Event) => {
       // Первый порт создаёт сессию, остальные подключаются к существующему черновику.
       session = sessions.get(data.key)
       if (!session) {
-        session = { key: data.key, id: data.id, revision: 0, history: new EditorHistory(), ports: new Set(), requests: new Map(), busy: false, ready: loadDraft(data.id) }
+        session = {
+          key: data.key,
+          id: data.id,
+          sessionId: data.stored?.sessionId ?? crypto.randomUUID(),
+          revision: data.stored?.revision ?? 0,
+          stored: data.stored,
+          history: new EditorHistory(),
+          ports: new Set(),
+          requests: new Map(),
+          busy: false,
+          ready: loadDraft(data.id),
+        }
         sessions.set(data.key, session)
       }
       session.ports.add(port)
@@ -139,8 +159,12 @@ self.addEventListener('connect', (event: Event) => {
         const draft = await joined.ready
         // Вкладка могла уйти, пока загружалась заметка.
         if (session !== joined) return
-        joined.draft = draft
-        send(port, { type: 'ready', draft, revision: joined.revision })
+        if (!joined.draft) {
+          joined.base = draft
+          joined.draft = structuredClone(draft)
+          if (joined.stored && sameNote(joined.stored.draft, draft)) joined.stored = undefined
+        }
+        send(port, snapshot(joined))
         send(port, { type: 'history', canUndo: joined.history.canUndo, canRedo: joined.history.canRedo, completed: false })
         send(port, { type: 'busy', value: joined.busy })
       }
@@ -162,7 +186,16 @@ self.addEventListener('connect', (event: Event) => {
       else if (data.type === 'release') release(session, port, data.requestId)
       // Воркер принимает команды только от текущего владельца и только после завершения запроса к API.
       else if (!session.busy && session.owner?.port === port && session.owner.requestId === data.requestId) {
-        if (data.type === 'edit') {
+        if (session.stored) {
+          if (data.type !== 'restore' && data.type !== 'discardStored') return
+          if (data.type === 'restore') session.draft = session.stored.draft
+          session.stored = undefined
+          session.revision++
+          session.history.reset()
+          broadcast(session, snapshot(session))
+          publishHistory(session)
+        }
+        else if (data.type === 'edit') {
           // Ревизия растёт только при изменении черновика. Инициатор уже применил правку локально.
           if (!session.history.apply(session.draft, data.edit)) return
           session.revision++

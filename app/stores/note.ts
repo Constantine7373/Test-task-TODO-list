@@ -50,7 +50,7 @@ export const useNoteStore = defineStore('note', () => {
     return saveNote(draft)
   }
 
-  function updateNote(note: Note) {
+  function updateNote(note: NoteDraft & Pick<Note, 'id'>) {
     return saveNote(note, note.id)
   }
 

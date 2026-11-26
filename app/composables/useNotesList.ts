@@ -1,5 +1,6 @@
 import type { Note } from '~~/shared/types/note'
 
+/** Загружает список заметок при открытии страницы и отслеживает удаление каждой заметки по ID. */
 export function useNotesList() {
   const noteStore = useNoteStore()
   const notificationStore = useNotificationsStore()
@@ -18,7 +19,9 @@ export function useNotesList() {
     }
   })
 
+  /** Удаляет заметку и сообщает пользователю результат запроса. */
   async function remove(id: Note['id']) {
+    // Пока запрос выполняется, повторный клик по той же заметке пропускаем.
     if (deletingIds.has(id)) return
     deletingIds.add(id)
     try {
@@ -29,6 +32,7 @@ export function useNotesList() {
       notificationStore.notify('error', 'Не удалось удалить заметку.')
     }
     finally {
+      // После ошибки пользователь может повторить удаление.
       deletingIds.delete(id)
     }
   }

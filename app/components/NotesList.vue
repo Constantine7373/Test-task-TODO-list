@@ -44,7 +44,7 @@
             aria-label="Удалить заметку"
             title="Удалить"
             :disabled="deletingIds.has(note.id)"
-            @click="noteToDelete = note"
+            @click="confirmDeleteNote(note)"
           >
             <svg
               viewBox="0 0 24 24"
@@ -81,26 +81,23 @@
       </p>
     </li>
   </ul>
-  <ConfirmDialog
-    :model-value="noteToDelete !== undefined"
-    :message="`Удалить заметку «${noteToDelete?.title.trim() || 'Без заголовка'}»?`"
-    :confirm-action="deleteNote"
-    @update:model-value="noteToDelete = undefined"
-  />
 </template>
 
 <script setup lang="ts">
 import type { Note } from '~~/shared/types/note'
-import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import Btn from '~/components/buttons/Btn.vue'
+import { useConfirmDialog } from '~/composables/useConfirmDialog'
 import { useNotesList } from '~/composables/useNotesList'
 
 const { list, loadState, deletingIds, remove } = useNotesList()
 const previewLimit = 3
-const noteToDelete = shallowRef<Note>()
+const { open: openConfirmation } = useConfirmDialog()
 
-function deleteNote() {
-  if (noteToDelete.value) return remove(noteToDelete.value.id)
+function confirmDeleteNote(note: Note) {
+  openConfirmation({
+    message: `Удалить заметку «${note.title.trim() || 'Без заголовка'}»?`,
+    confirmAction: () => remove(note.id),
+  })
 }
 </script>
 

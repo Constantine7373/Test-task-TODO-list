@@ -7,6 +7,27 @@ export interface EditorDraft extends NoteDraft {
   items: (NoteDraft['items'][number] & { key: string })[]
 }
 
+export interface StoredDraft {
+  sessionId: string
+  schemaVersion: number
+  revision: number
+  draft: EditorDraft
+}
+
+/** Служебные ключи пунктов меняются между сессиями, а содержимое заметки сохраняется. */
+export function sameNote(a: NoteDraft, b: NoteDraft) {
+  return a.title === b.title && a.items.length === b.items.length
+    && a.items.every((item, i) => item.text === b.items[i]?.text && item.checked === b.items[i]?.checked)
+}
+
+interface SessionSnapshot {
+  sessionId: string
+  draft: EditorDraft
+  base: NoteDraft
+  revision: number
+  recoveryPending: boolean
+}
+
 /**
  * Правка черновика. Для текста передаётся дельта, для существующего пункта — его ключ.
  * При добавлении `index` задаёт позицию вставки. По умолчанию пункт добавляется в конец.
@@ -23,7 +44,8 @@ export type EditorEdit
  * Вкладка указывает ID своего запроса активации при отзыве запроса и отправке команд редактора.
  */
 export type SessionRequest
-  = | { type: 'join', key: string, id?: number }
+  = | { type: 'join', key: string, id?: number, stored?: StoredDraft }
+    | { type: 'restore' | 'discardStored', requestId: number }
     | { type: 'activate' | 'release' | 'save' | 'delete' | 'finishText' | 'undo' | 'redo' | 'resetHistory', requestId: number }
     | { type: 'edit', edit: EditorEdit, requestId: number }
     | { type: 'leave' }
@@ -34,12 +56,12 @@ export type SessionRequest
  * В событиях `saved` и `deleted` флаг `own` отмечает вкладку, которая начала запрос.
  */
 export type SessionEvent
-  = | { type: 'ready', draft: EditorDraft, revision: number }
-    | { type: 'grant', draft: EditorDraft, revision: number, requestId: number }
+  = | ({ type: 'ready' } & SessionSnapshot)
+    | ({ type: 'grant', requestId: number } & SessionSnapshot)
     | { type: 'edit', edit: EditorEdit, revision: number }
     | { type: 'history', canUndo: boolean, canRedo: boolean, completed: boolean }
     | { type: 'busy', value: boolean }
-    | { type: 'saved' | 'deleted', note: Note, own: boolean }
+    | { type: 'saved' | 'deleted', note: Note, own: boolean, revision: number }
     | { type: 'failed', action: 'save' | 'delete' }
     | { type: 'error' }
 
