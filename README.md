@@ -1,6 +1,23 @@
-# Nuxt Minimal Starter
+## Docker
 
-Look at the [Nuxt documentation](https://nuxt.com/docs/getting-started/introduction) to learn more.
+Build and start the application and PostgreSQL with Docker Compose.
+
+```bash
+docker compose up --build -d
+```
+
+Open `http://localhost:3000`. Set `APP_PORT` in `.env` to use a different local port.
+Compose initializes its own PostgreSQL database and runs the Drizzle migrations before starting Nuxt.
+Set `POSTGRES_PASSWORD` in `.env` before the first startup to override the local default `notes-local`.
+
+Stop the services with `docker compose down`. The `postgres-data` volume retains the notes.
+
+To run the application image with an existing, migrated database, set `NUXT_DATABASE_URL` in your shell to a PostgreSQL URL reachable from the container.
+
+```bash
+docker build -t notes .
+docker run --rm -p 127.0.0.1:3000:3000 -e NUXT_DATABASE_URL notes
+```
 
 ## Setup
 
