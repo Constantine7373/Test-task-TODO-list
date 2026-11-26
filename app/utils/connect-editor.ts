@@ -73,7 +73,9 @@ export function connectEditor(key: string, id: number | undefined, receive: (eve
       return true
     },
     history(command: 'finishText' | 'resetHistory' | 'undo' | 'redo') {
-      if (granted !== undefined && canWrite()) send({ type: command, requestId: granted })
+      if (granted === undefined || !canWrite()) return false
+      send({ type: command, requestId: granted })
+      return true
     },
     persist(action: 'save' | 'delete') {
       if (granted === undefined || !canWrite()) return

@@ -93,44 +93,14 @@
 import type { Note } from '~~/shared/types/note'
 import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import Btn from '~/components/buttons/Btn.vue'
-import { useNoteStore } from '~/stores/note'
-import { useNotificationsStore } from '~/stores/notifications'
+import { useNotesList } from '~/composables/useNotesList'
 
-const noteStore = useNoteStore()
-const notificationStore = useNotificationsStore()
-const { list } = storeToRefs(noteStore)
+const { list, loadState, deletingIds, remove } = useNotesList()
 const previewLimit = 3
-const loadState = ref<'loading' | 'ready' | 'error'>('loading')
-const deletingIds = reactive(new Set<Note['id']>())
 const noteToDelete = shallowRef<Note>()
 
-onMounted(async () => {
-  try {
-    await noteStore.fetchNotesList()
-    loadState.value = 'ready'
-  }
-  catch {
-    loadState.value = 'error'
-    notificationStore.notify('error', 'Не удалось загрузить список заметок.')
-  }
-})
-
-async function deleteNote() {
-  const id = noteToDelete.value?.id
-  if (id === undefined) return
-  if (deletingIds.has(id)) return
-
-  deletingIds.add(id)
-  try {
-    await noteStore.deleteNote(id)
-    notificationStore.notify('success', 'Заметка удалена.')
-  }
-  catch {
-    notificationStore.notify('error', 'Не удалось удалить заметку.')
-  }
-  finally {
-    deletingIds.delete(id)
-  }
+function deleteNote() {
+  if (noteToDelete.value) return remove(noteToDelete.value.id)
 }
 </script>
 

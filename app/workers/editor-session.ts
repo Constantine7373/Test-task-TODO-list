@@ -36,6 +36,12 @@ function broadcast(session: Session, event: SessionEvent) {
   for (const peer of session.ports) send(peer, event)
 }
 
+function publishHistory(session: Session, completedFor?: MessagePort) {
+  const { canUndo, canRedo } = session.history
+  for (const peer of session.ports)
+    send(peer, { type: 'history', canUndo, canRedo, completed: peer === completedFor })
+}
+
 function grantNext(session: Session) {
   if (!session.draft || session.owner || session.busy) return
   const next = Array.from(session.requests).at(-1)
@@ -79,6 +85,7 @@ async function persist(session: Session, port: MessagePort, action: 'save' | 'de
     if (!response.ok) throw new Error('Note request failed')
     const note: Note = await response.json()
     session.history.reset()
+    publishHistory(session)
     if (action === 'delete') {
       sessions.delete(session.key)
       session.draft = undefined
@@ -134,6 +141,7 @@ self.addEventListener('connect', (event: Event) => {
         if (session !== joined) return
         joined.draft = draft
         send(port, { type: 'ready', draft, revision: joined.revision })
+        send(port, { type: 'history', canUndo: joined.history.canUndo, canRedo: joined.history.canRedo, completed: false })
         send(port, { type: 'busy', value: joined.busy })
       }
       catch {
@@ -161,15 +169,20 @@ self.addEventListener('connect', (event: Event) => {
           for (const peer of session.ports) {
             if (peer !== port) send(peer, { type: 'edit', edit: data.edit, revision: session.revision })
           }
+          publishHistory(session)
         }
         // Потеря фокуса завершает группу ввода до истечения паузы в 700 мс.
         else if (data.type === 'finishText') session.history.finishText()
         // При подтверждённой отмене редактирования очищаем обе ветки истории.
-        else if (data.type === 'resetHistory') session.history.reset()
+        else if (data.type === 'resetHistory') {
+          session.history.reset()
+          publishHistory(session)
+        }
         else if (data.type === 'undo' || data.type === 'redo') {
           // Шаг применяет воркер, поэтому результат нужен всем вкладкам, включая инициатора.
           const edit = session.history.travel(session.draft, data.type)
           if (edit) broadcast(session, { type: 'edit', edit, revision: ++session.revision })
+          publishHistory(session, port)
         }
         else if (data.type === 'save' || (data.type === 'delete' && session.id !== undefined)) {
           // Для нового черновика сохранение создаёт заметку. Удаление доступно после получения ID.

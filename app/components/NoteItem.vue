@@ -2,6 +2,7 @@
   <div class="note">
     <EditorTextInput
       :value="model.title"
+      :readonly="historyPending"
       class="note__title"
       placeholder="Введите заголовок"
       aria-label="Заголовок заметки"
@@ -16,6 +17,7 @@
       >
         <input
           :checked="item.checked"
+          :disabled="historyPending"
           type="checkbox"
           class="checklist__item-status"
           :aria-label="`Отметить пункт ${index + 1}`"
@@ -23,11 +25,13 @@
         >
         <EditorTextInput
           :value="item.text"
+          :readonly="historyPending"
           :aria-label="`Текст пункта ${index + 1}`"
           @edit="emit('edit', { type: 'text', key: item.key, delta: $event })"
         />
         <button
           class="checklist__remove"
+          :disabled="historyPending"
           type="button"
           :aria-label="`Удалить пункт ${index + 1}`"
           title="Удалить пункт"
@@ -39,6 +43,7 @@
       <li>
         <button
           class="checklist__add"
+          :disabled="historyPending"
           type="button"
           @click="addLine"
         >
@@ -52,7 +57,7 @@
 <script setup lang="ts">
 import type { EditorDraft, EditorEdit } from '~/utils/editor-session'
 
-defineProps<{ model: EditorDraft }>()
+defineProps<{ model: EditorDraft, historyPending: boolean }>()
 const emit = defineEmits<{ edit: [edit: EditorEdit] }>()
 
 function addLine() {

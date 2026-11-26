@@ -37,6 +37,7 @@ export type SessionEvent
   = | { type: 'ready', draft: EditorDraft, revision: number }
     | { type: 'grant', draft: EditorDraft, revision: number, requestId: number }
     | { type: 'edit', edit: EditorEdit, revision: number }
+    | { type: 'history', canUndo: boolean, canRedo: boolean, completed: boolean }
     | { type: 'busy', value: boolean }
     | { type: 'saved' | 'deleted', note: Note, own: boolean }
     | { type: 'failed', action: 'save' | 'delete' }
