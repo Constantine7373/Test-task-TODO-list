@@ -21,7 +21,7 @@ function isStoredDraft(value: unknown): value is StoredDraft {
 }
 
 /** Планирует локальную запись черновика и проверяет принадлежность ревизии при записи и удалении. */
-export function useDraftStorage(onError: () => void) {
+export function useDraftStorage(onError: () => void, onWritten?: (revision: number) => void) {
   const prefix = 'notes:editor:'
   let pending: { key: string, sessionId: string, revision: number, draft: EditorDraft, base: NoteDraft } | undefined
   let pause: ReturnType<typeof setTimeout> | undefined
@@ -38,9 +38,13 @@ export function useDraftStorage(onError: () => void) {
   function readRecord(key: string): StoredDraft | undefined {
     const json = localStorage.getItem(prefix + key)
     if (json === null) return
+    return parseRecord(json)
+  }
+
+  function parseRecord(json: string): StoredDraft {
     const value: unknown = JSON.parse(json)
-    if (!isStoredDraft(value)) throw new Error('Unsupported local draft')
-    return value
+    if (isStoredDraft(value)) return value
+    throw new Error('Unsupported local draft')
   }
 
   /** Читает кандидата на восстановление. При ошибке редактор может продолжить загрузку заметки. */
@@ -76,6 +80,10 @@ export function useDraftStorage(onError: () => void) {
     if (pending?.key === key) cancel()
     try {
       localStorage.removeItem(prefix + key)
+      const backupPrefix = `${prefix}backup:${key}:`
+      for (const storedKey of Object.keys(localStorage)) {
+        if (storedKey.startsWith(backupPrefix)) localStorage.removeItem(storedKey)
+      }
     }
     catch { reportError() }
   }
@@ -89,11 +97,24 @@ export function useDraftStorage(onError: () => void) {
     try {
       // После возврата к сохранённому содержимому предлагать восстановление больше не требуется.
       if (sameNote(draft, base)) return remove(key, sessionId, revision)
-      const stored = readRecord(key)
+      const json = localStorage.getItem(prefix + key)
+      let stored: StoredDraft | undefined
+      if (json !== null) {
+        try {
+          stored = parseRecord(json)
+        }
+        catch {
+          // Оставляем исходную запись, пока не записана её резервная копия.
+          const backupKey = `${prefix}backup:${key}:${Date.now()}`
+          localStorage.setItem(backupKey, json)
+        }
+      }
       // За время ожидания таймера другая вкладка могла записать более свежий черновик.
       if (stored && (stored.sessionId !== sessionId || stored.revision > revision)) return
       const record: StoredDraft = { schemaVersion: noteSchemaVersion, sessionId, revision, draft }
       localStorage.setItem(prefix + key, JSON.stringify(record))
+      warned = false
+      onWritten?.(revision)
     }
     catch { reportError() }
   }

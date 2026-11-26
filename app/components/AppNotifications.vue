@@ -34,15 +34,18 @@ const { notifications } = storeToRefs(notificationStore)
 <style scoped>
 .notifications {
   position: fixed;
-  inset-block-start: 1rem;
+  inset-block-end: 1rem;
+  inset-block-end: max(1rem, env(safe-area-inset-bottom));
   inset-inline: 0;
   z-index: 1000;
   display: grid;
   gap: 0.5rem;
   width: min(24rem, calc(100% - 2rem));
   margin-inline: auto;
+  max-height: calc(100vh - 2rem);
   max-height: calc(100dvh - 2rem);
   overflow-y: auto;
+  pointer-events: none;
 }
 
 .notification {
@@ -53,6 +56,7 @@ const { notifications } = storeToRefs(notificationStore)
   padding: 0.5rem 0.75rem;
   border: 1px solid currentColor;
   border-radius: 0.5rem;
+  pointer-events: auto;
 }
 
 .notification--success {
@@ -87,8 +91,8 @@ const { notifications } = storeToRefs(notificationStore)
 
 .notification button {
   flex: 0 0 auto;
-  width: 2rem;
-  height: 2rem;
+  width: 2.75rem;
+  height: 2.75rem;
   border: 0;
   border-radius: 0.25rem;
   background: transparent;

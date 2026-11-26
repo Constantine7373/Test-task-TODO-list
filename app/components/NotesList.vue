@@ -8,9 +8,17 @@
   <p v-else-if="loadState === 'ready' && !list.length">
     Пока нет заметок.
   </p>
-  <p v-else-if="loadState === 'error' && !list.length">
-    Не удалось загрузить список заметок.
-  </p>
+  <div
+    v-else-if="loadState === 'error'"
+    class="list-error"
+  >
+    <p role="status">
+      Не удалось загрузить список заметок.
+    </p>
+    <Btn @click="load">
+      Повторить загрузку
+    </Btn>
+  </div>
   <ul
     v-if="list.length"
     class="list"
@@ -22,26 +30,15 @@
     >
       <div class="list__header">
         <h2 class="list__title">
-          {{ note.title.trim() || 'Без заголовка' }}
+          <NuxtLink :to="{ path: '/editor', query: { id: String(note.id) } }">
+            {{ note.title.trim() || 'Без заголовка' }}
+          </NuxtLink>
         </h2>
         <div class="list__actions">
           <Btn
-            :to="{ path: '/editor', query: { id: String(note.id) } }"
-            class="list__action"
-            aria-label="Изменить заметку"
-            title="Изменить"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path d="M14 6l4 4M4 20l4.5-1 11-11a2.83 2.83 0 0 0-4-4l-11 11L4 20Z" />
-            </svg>
-          </Btn>
-          <Btn
             type="critical"
             class="list__action"
-            aria-label="Удалить заметку"
+            :aria-label="`Удалить заметку «${note.title.trim() || 'Без заголовка'}»`"
             title="Удалить"
             :disabled="deletingIds.has(note.id)"
             @click="confirmDeleteNote(note)"
@@ -63,14 +60,11 @@
           v-for="(item, index) in note.items.slice(0, previewLimit)"
           :key="index"
         >
-          <label class="list__task">
-            <input
-              type="checkbox"
-              :checked="item.checked"
-              disabled
-            >
-            {{ item.text }}
-          </label>
+          <span class="list__task">
+            <span aria-hidden="true">{{ item.checked ? '✓' : '○' }}</span>
+            <span class="visually-hidden">{{ item.checked ? 'Выполнено: ' : 'Не выполнено: ' }}</span>
+            <span>{{ item.text }}</span>
+          </span>
         </li>
       </ul>
       <p
@@ -89,13 +83,16 @@ import Btn from '~/components/buttons/Btn.vue'
 import { useConfirmDialog } from '~/composables/useConfirmDialog'
 import { useNotesList } from '~/composables/useNotesList'
 
-const { list, loadState, deletingIds, remove } = useNotesList()
+const { list, loadState, deletingIds, load, remove } = useNotesList()
 const previewLimit = 3
 const { open: openConfirmation } = useConfirmDialog()
 
 function confirmDeleteNote(note: Note) {
   openConfirmation({
     message: `Удалить заметку «${note.title.trim() || 'Без заголовка'}»?`,
+    confirmText: 'Удалить заметку',
+    cancelText: 'Оставить заметку',
+    critical: true,
     confirmAction: () => remove(note.id),
   })
 }
@@ -104,9 +101,9 @@ function confirmDeleteNote(note: Note) {
 <style scoped lang="scss">
 .list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  grid-template-columns: 1fr;
   gap: 1rem;
-  margin-top: 2rem;
+  margin-top: 1.5rem;
   padding: 0;
   list-style: none;
 
@@ -116,8 +113,9 @@ function confirmDeleteNote(note: Note) {
     gap: 0.75rem;
     min-width: 0;
     padding: 1rem;
-    border: 1px solid lightgray;
-    border-radius: 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
     overflow-wrap: anywhere;
   }
 
@@ -125,6 +123,15 @@ function confirmDeleteNote(note: Note) {
   &__remaining,
   &__preview {
     margin: 0;
+  }
+
+  &__title {
+    min-inline-size: 0;
+    font-size: 1.125rem;
+  }
+
+  &__remaining {
+    color: var(--muted);
   }
 
   &__header {
@@ -153,8 +160,8 @@ function confirmDeleteNote(note: Note) {
 
   &__action {
     display: inline-grid;
-    width: 2rem;
-    height: 2rem;
+    width: 2.75rem;
+    height: 2.75rem;
     padding: 0;
     place-items: center;
     border: 0;
@@ -182,16 +189,21 @@ function confirmDeleteNote(note: Note) {
   }
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .list__actions {
-    opacity: 0;
-    pointer-events: none;
+@supports (grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr))) {
+  .list {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
   }
+}
 
-  .list__item:hover .list__actions,
-  .list__actions:has(:focus-visible) {
-    opacity: 1;
-    pointer-events: auto;
-  }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.list-error p {
+  margin-block-end: 0.5rem;
 }
 </style>

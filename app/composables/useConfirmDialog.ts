@@ -5,6 +5,7 @@ export interface ConfirmDialogOptions {
   message: string
   confirmText?: string
   cancelText?: string
+  critical?: boolean
   requireChoice?: boolean
   closeOnAnswer?: boolean
   confirmAction: () => void | Promise<void>

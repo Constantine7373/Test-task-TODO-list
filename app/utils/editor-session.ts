@@ -45,6 +45,7 @@ export type EditorEdit
  */
 export type SessionRequest
   = | { type: 'join', key: string, id?: number, stored?: StoredDraft }
+    | { type: 'ping' }
     | { type: 'restore' | 'discardStored', requestId: number }
     | { type: 'activate' | 'release' | 'save' | 'delete' | 'finishText' | 'undo' | 'redo' | 'cancelEditing', requestId: number }
     | { type: 'deleteFromList', id: number }
@@ -58,6 +59,7 @@ export type SessionRequest
  */
 export type SessionEvent
   = | ({ type: 'ready' } & SessionSnapshot)
+    | { type: 'pong' }
     | ({ type: 'grant', requestId: number } & SessionSnapshot)
     | { type: 'edit', edit: EditorEdit, revision: number }
     | { type: 'history', canUndo: boolean, canRedo: boolean, completed: boolean }

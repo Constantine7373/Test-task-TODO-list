@@ -1,7 +1,7 @@
 <template>
-  <div class="wrapper">
+  <main class="wrapper">
     <slot />
-  </div>
+  </main>
 </template>
 
 <style scoped>
@@ -9,6 +9,6 @@
   width: 100%;
   max-width: 1280px;
   margin: 0 auto;
-  padding: 10px 20px;
+  padding: clamp(1rem, 4vw, 2.5rem);
 }
 </style>

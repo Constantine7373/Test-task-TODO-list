@@ -3,7 +3,8 @@
     ref="input"
     type="text"
     @input="onInput"
-    @compositionend="onInput"
+    @compositionstart="composing = true"
+    @compositionend="finishComposition"
   >
 </template>
 
@@ -15,10 +16,11 @@ const props = defineProps<{ value: string }>()
 const emit = defineEmits<{ edit: [delta: TextEdit] }>()
 const input = useTemplateRef<HTMLInputElement>('input')
 let displayed = props.value
+let composing = false
 
 function render(value: string) {
   const field = input.value
-  if (!field) return
+  if (!field || composing) return
   displayed = value
   if (field.value === value) return
   const delta = diffText(field.value, value)
@@ -32,15 +34,20 @@ function render(value: string) {
 onMounted(() => render(props.value))
 watch(() => props.value, render)
 
-function onInput() {
+function onInput(event?: Event) {
   const field = input.value
-  if (!field) return
-  if (field.matches(':disabled')) {
+  if (!field || composing || (event as InputEvent | undefined)?.isComposing) return
+  if (field.matches(':disabled') || field.readOnly) {
     render(props.value)
     return
   }
   const delta = diffText(displayed, field.value, field.selectionStart ?? field.value.length)
   displayed = field.value
   if (delta.length) emit('edit', delta)
+}
+
+function finishComposition() {
+  composing = false
+  onInput()
 }
 </script>

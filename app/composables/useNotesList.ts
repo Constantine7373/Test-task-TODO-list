@@ -11,16 +11,18 @@ export function useNotesList() {
   const loadState = ref<'loading' | 'ready' | 'error'>('loading')
   const deletingIds = reactive(new Set<Note['id']>())
 
-  onMounted(async () => {
+  async function load() {
+    loadState.value = 'loading'
     try {
       await noteStore.fetchNotesList()
       loadState.value = 'ready'
     }
     catch {
       loadState.value = 'error'
-      notificationStore.notify('error', 'Не удалось загрузить список заметок.')
     }
-  })
+  }
+
+  onMounted(load)
 
   /** Удаляет заметку и сообщает пользователю результат запроса. */
   async function remove(id: Note['id']) {
@@ -28,7 +30,8 @@ export function useNotesList() {
     if (deletingIds.has(id)) return
     deletingIds.add(id)
     try {
-      if (typeof SharedWorker === 'function') noteStore.recordDeleted(await deleteNoteFromList(id))
+      const deleted = await deleteNoteFromList(id)
+      if (deleted) noteStore.recordDeleted(deleted)
       else await noteStore.deleteNote(id)
       storage.removeDeleted(id)
       notificationStore.notify('success', 'Заметка удалена.')
@@ -42,5 +45,5 @@ export function useNotesList() {
     }
   }
 
-  return { list, loadState, deletingIds, remove }
+  return { list, loadState, deletingIds, load, remove }
 }

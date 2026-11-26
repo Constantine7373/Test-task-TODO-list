@@ -2,6 +2,8 @@
 export default defineNuxtConfig({
   modules: ['@nuxt/eslint', '@pinia/nuxt'],
   devtools: { enabled: true },
+  app: { head: { htmlAttrs: { lang: 'ru' } } },
+  css: ['~/assets/css/main.css'],
   runtimeConfig: {
     databaseUrl: '',
   },

@@ -10,6 +10,7 @@
     </p>
     <div class="confirm-dialog__actions">
       <Btn
+        :type="options?.critical ? 'critical' : 'primary'"
         :autofocus="options?.requireChoice"
         @click="emit('answer', true)"
       >
@@ -49,8 +50,13 @@ watchEffect(() => {
   box-sizing: border-box;
   width: min(26rem, calc(100% - 2rem));
   padding: 1.25rem;
-  border: 1px solid lightgray;
-  border-radius: 0.5rem;
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  background: var(--surface);
 }
 
 .confirm-dialog::backdrop {

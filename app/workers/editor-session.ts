@@ -179,7 +179,8 @@ self.addEventListener('connect', (event: Event) => {
 
   port.addEventListener('close', leave)
   port.onmessage = async ({ data }: MessageEvent<SessionRequest>) => {
-    if (data.type === 'deleteFromList' && !session) {
+    if (data.type === 'ping') send(port, { type: 'pong' })
+    else if (data.type === 'deleteFromList' && !session) {
       await deleteNote(data.id, port, true)
     }
     else if (data.type === 'join' && !session) {
