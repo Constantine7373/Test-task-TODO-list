@@ -13,6 +13,8 @@ interface EditorSessionOptions {
   onNewDraft: () => void
   onCreated: (id: number) => void
   onDeleted: () => void
+  onCancelled: () => void
+  onNotFound: () => void
   onSuccess: (action: NoteAction) => void
   onError: (action: NoteAction | 'open' | 'save' | 'storage') => void
 }
@@ -113,19 +115,26 @@ export function useEditorSession(target: Readonly<Ref<EditorTarget>>, options: E
     }
     else if (event.type === 'deleted') {
       // Заметка удалена для всех вкладок. Уведомление показывает инициатор запроса.
-      if (sessionKey) storage.remove(sessionKey, sessionId, event.revision)
+      storage.removeDeleted(event.note.id)
       noteStore.recordDeleted(event.note)
       if (event.own) options.onSuccess('delete')
       closeDeletedNote()
     }
+    else if (event.type === 'cancelled') {
+      if (sessionKey) storage.remove(sessionKey, sessionId, event.revision)
+      disconnect()
+      draft.value = undefined
+      options.onCancelled()
+    }
     // После ошибки записи сессия остаётся открытой для повторной попытки.
     else if (event.type === 'failed') options.onError(event.action)
-    else if (event.type === 'error') {
+    else if (event.type === 'error' || event.type === 'notFound') {
       disconnect()
       draft.value = undefined
       isLoading.value = false
       loadFailed.value = true
-      options.onError('open')
+      if (event.type === 'notFound') options.onNotFound()
+      else options.onError('open')
     }
   }
 
@@ -182,8 +191,10 @@ export function useEditorSession(target: Readonly<Ref<EditorTarget>>, options: E
       isLoading.value = false
       writable.value = true
     }
-    catch {
-      if (localHistory === history) receive({ type: 'error' })
+    catch (error) {
+      if (localHistory !== history) return
+      const missing = error && typeof error === 'object' && 'statusCode' in error && error.statusCode === 404
+      receive({ type: missing ? 'notFound' : 'error' })
     }
   }
 
@@ -276,11 +287,14 @@ export function useEditorSession(target: Readonly<Ref<EditorTarget>>, options: E
     localHistory?.finishText()
   }
 
-  /** Очищает undo/redo текущей сессии. В одновкладочном режиме сразу обновляет кнопки. */
-  function resetHistory() {
-    connection?.history('resetHistory')
-    localHistory?.reset()
-    if (localHistory) syncLocalHistory()
+  /** Завершает редактирование во всех вкладках после явного подтверждения. */
+  function cancelEditing() {
+    if (locked.value && !loadFailed.value) return
+    if (connection) return connection.persist('cancelEditing')
+    if (sessionKey) storage.remove(sessionKey, sessionId, revision)
+    disconnect()
+    draft.value = undefined
+    options.onCancelled()
   }
 
   /** Сохраняет текущий черновик, создавая заметку при первом сохранении. */
@@ -292,17 +306,19 @@ export function useEditorSession(target: Readonly<Ref<EditorTarget>>, options: E
     const id = noteId.value
     const history = localHistory
     const currentRoute = router.currentRoute.value
+    const savedDraft = { key: sessionKey, sessionId, revision }
     history?.finishText()
+    storage.flush()
     localBusy.value = true
     try {
       const saved = id === undefined
         ? await noteStore.createNote(draft.value)
         : await noteStore.updateNote({ ...draft.value, id })
+      if (savedDraft.key) storage.remove(savedDraft.key, savedDraft.sessionId, savedDraft.revision)
       if (localHistory === history) {
-        // Завершившийся запрос может очистить черновик и историю только своей сессии.
-        if (sessionKey) storage.remove(sessionKey, sessionId, revision)
         base = saved
-        resetHistory()
+        history?.reset()
+        syncLocalHistory()
         if (id === undefined && router.currentRoute.value === currentRoute) adoptSavedId(saved.id)
       }
       options.onSuccess(id === undefined ? 'create' : 'update')
@@ -326,10 +342,10 @@ export function useEditorSession(target: Readonly<Ref<EditorTarget>>, options: E
     localBusy.value = true
     try {
       await noteStore.deleteNote(id)
+      storage.removeDeleted(id)
       options.onSuccess('delete')
       // Закрываем редактор, только если ответ всё ещё относится к текущей заметке и маршруту.
       if (localHistory === history && router.currentRoute.value === currentRoute) {
-        if (sessionKey) storage.remove(sessionKey, sessionId, revision)
         closeDeletedNote()
       }
     }
@@ -343,6 +359,6 @@ export function useEditorSession(target: Readonly<Ref<EditorTarget>>, options: E
 
   return {
     draft, noteId, isLoading, loadFailed, writable, workerBusy, locked, canUndo, canRedo, pendingHistory,
-    editDraft, travel, finishText, resetHistory, saveNote, deleteNote, recoveryOpen, resolveRecovery,
+    editDraft, travel, finishText, cancelEditing, saveNote, deleteNote, recoveryOpen, resolveRecovery,
   }
 }

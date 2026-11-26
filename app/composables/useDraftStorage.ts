@@ -70,6 +70,16 @@ export function useDraftStorage(onError: () => void) {
     catch { reportError() }
   }
 
+  /** После удаления заметки очищает все её локальные данные независимо от формата записи. */
+  function removeDeleted(id: number) {
+    const key = `note:${id}`
+    if (pending?.key === key) cancel()
+    try {
+      localStorage.removeItem(prefix + key)
+    }
+    catch { reportError() }
+  }
+
   /** Немедленно обрабатывает последнюю запланированную запись. */
   function flush() {
     const write = pending
@@ -96,5 +106,5 @@ export function useDraftStorage(onError: () => void) {
     deadline ??= setTimeout(flush, 5000)
   }
 
-  return { read, remove, schedule, flush }
+  return { read, remove, removeDeleted, schedule, flush }
 }

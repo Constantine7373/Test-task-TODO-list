@@ -1,9 +1,12 @@
 import type { Note } from '~~/shared/types/note'
+import { deleteNoteFromList } from '~/utils/connect-editor'
+import { useDraftStorage } from './useDraftStorage'
 
 /** Загружает список заметок при открытии страницы и отслеживает удаление каждой заметки по ID. */
 export function useNotesList() {
   const noteStore = useNoteStore()
   const notificationStore = useNotificationsStore()
+  const storage = useDraftStorage(() => notificationStore.notify('error', 'Не удалось удалить локальный черновик.'))
   const { list } = storeToRefs(noteStore)
   const loadState = ref<'loading' | 'ready' | 'error'>('loading')
   const deletingIds = reactive(new Set<Note['id']>())
@@ -25,7 +28,9 @@ export function useNotesList() {
     if (deletingIds.has(id)) return
     deletingIds.add(id)
     try {
-      await noteStore.deleteNote(id)
+      if (typeof SharedWorker === 'function') noteStore.recordDeleted(await deleteNoteFromList(id))
+      else await noteStore.deleteNote(id)
+      storage.removeDeleted(id)
       notificationStore.notify('success', 'Заметка удалена.')
     }
     catch {

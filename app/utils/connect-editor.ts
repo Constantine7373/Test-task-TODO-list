@@ -1,7 +1,33 @@
 import type { EditorEdit, SessionEvent, SessionRequest, StoredDraft } from './editor-session'
+import type { Note } from '~~/shared/types/note'
+
+function openEditorWorker() {
+  return new SharedWorker(new URL('../workers/editor-session.ts', import.meta.url), { type: 'module' })
+}
+
+/** Удаляет заметку через тот же воркер, который управляет открытыми редакторами. */
+export async function deleteNoteFromList(id: number): Promise<Note> {
+  const worker = openEditorWorker()
+  const { port } = worker
+  try {
+    return await new Promise<Note>((resolve, reject) => {
+      worker.onerror = reject
+      port.onmessageerror = reject
+      port.onmessage = ({ data }: MessageEvent<SessionEvent>) => {
+        if (data.type === 'listDeleted') resolve(data.note)
+        else if (data.type === 'failed') reject(new Error('Note deletion failed'))
+      }
+      port.postMessage({ type: 'deleteFromList', id } satisfies SessionRequest)
+    })
+  }
+  finally {
+    worker.onerror = null
+    port.close()
+  }
+}
 
 export function connectEditor(key: string, id: number | undefined, receive: (event: SessionEvent) => void, setWritable: (value: boolean) => void, stored?: StoredDraft) {
-  const worker = new SharedWorker(new URL('../workers/editor-session.ts', import.meta.url), { type: 'module' })
+  const worker = openEditorWorker()
   const { port } = worker
   let ready = false
   let busy = false
@@ -77,12 +103,12 @@ export function connectEditor(key: string, id: number | undefined, receive: (eve
       send({ type: 'edit', edit, requestId: granted })
       return true
     },
-    history(command: 'finishText' | 'resetHistory' | 'undo' | 'redo') {
+    history(command: 'finishText' | 'undo' | 'redo') {
       if (granted === undefined || !canWrite()) return false
       send({ type: command, requestId: granted })
       return true
     },
-    persist(action: 'save' | 'delete') {
+    persist(action: 'save' | 'delete' | 'cancelEditing') {
       if (granted === undefined || !canWrite()) return
       busy = true
       setWritable(false)

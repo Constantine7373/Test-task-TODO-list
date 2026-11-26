@@ -23,10 +23,13 @@ interface Session {
 }
 
 const sessions = new Map<string, Session>()
+const deletions = new Map<string, Promise<Note>>()
+const noteNotFound = new Error('Note not found')
 
 async function loadDraft(id?: number): Promise<EditorDraft> {
   if (id === undefined) return { title: '', items: [] }
   const response = await fetch(`/api/note/${id}`)
+  if (response.status === 404) throw noteNotFound
   if (!response.ok) throw new Error('Could not load note')
   const note: NoteDraft = await response.json()
   return { title: note.title, items: note.items.map(item => ({ ...item, key: crypto.randomUUID() })) }
@@ -74,7 +77,57 @@ function forgetEmpty(session: Session) {
   if (!session.ports.size && !session.busy && sessions.get(session.key) === session) sessions.delete(session.key)
 }
 
-async function persist(session: Session, port: MessagePort, action: 'save' | 'delete') {
+function endSession(session: Session) {
+  sessions.delete(session.key)
+  session.history.reset()
+  session.draft = undefined
+  session.stored = undefined
+  session.requests.clear()
+  session.owner = undefined
+}
+
+/** Блокирует открытые редакторы на время удаления, в том числе при запросе из списка. */
+async function deleteNote(id: number, port: MessagePort, fromList: boolean) {
+  const key = `note:${id}`
+  const session = sessions.get(key)
+  if (session?.busy || deletions.has(key)) {
+    send(port, { type: 'failed', action: 'delete' })
+    return
+  }
+  if (session) {
+    session.busy = true
+    session.history.finishText()
+    broadcast(session, { type: 'busy', value: true })
+  }
+  const request = fetch(`/api/note/${id}`, { method: 'DELETE' }).then(async (response): Promise<Note> => {
+    if (!response.ok) throw new Error('Note deletion failed')
+    return response.json()
+  })
+  deletions.set(key, request)
+  try {
+    const note = await request
+    if (session) {
+      endSession(session)
+      for (const peer of session.ports)
+        send(peer, { type: 'deleted', note, own: peer === port, revision: session.revision })
+    }
+    if (fromList) send(port, { type: 'listDeleted', note })
+  }
+  catch {
+    send(port, { type: 'failed', action: 'delete' })
+  }
+  finally {
+    deletions.delete(key)
+    if (session && sessions.get(key) === session) {
+      session.busy = false
+      broadcast(session, { type: 'busy', value: false })
+      grantNext(session)
+      forgetEmpty(session)
+    }
+  }
+}
+
+async function saveNote(session: Session, port: MessagePort) {
   const draft = session.draft!
   const id = session.id
   session.busy = true
@@ -82,35 +135,26 @@ async function persist(session: Session, port: MessagePort, action: 'save' | 'de
   broadcast(session, { type: 'busy', value: true })
   try {
     const url = id === undefined ? '/api/note' : `/api/note/${id}`
-    const options = action === 'delete'
-      ? { method: 'DELETE' }
-      : {
-          method: id === undefined ? 'POST' : 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title: draft.title, items: draft.items.map(({ text, checked }) => ({ text, checked })) }),
-        }
-    const response = await fetch(url, options)
+    const response = await fetch(url, {
+      method: id === undefined ? 'POST' : 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: draft.title, items: draft.items.map(({ text, checked }) => ({ text, checked })) }),
+    })
     if (!response.ok) throw new Error('Note request failed')
     const note: Note = await response.json()
     session.base = note
     session.history.reset()
     publishHistory(session)
-    if (action === 'delete') {
-      sessions.delete(session.key)
-      session.draft = undefined
-      session.requests.clear()
-      session.owner = undefined
-    }
-    else if (id === undefined) {
+    if (id === undefined) {
       sessions.delete(session.key)
       session.key = `note:${note.id}`
       session.id = note.id
       sessions.set(session.key, session)
     }
-    for (const peer of session.ports) send(peer, { type: action === 'delete' ? 'deleted' : 'saved', note, own: peer === port, revision: session.revision })
+    for (const peer of session.ports) send(peer, { type: 'saved', note, own: peer === port, revision: session.revision })
   }
   catch {
-    send(port, { type: 'failed', action })
+    send(port, { type: 'failed', action: 'save' })
   }
   finally {
     session.busy = false
@@ -135,7 +179,10 @@ self.addEventListener('connect', (event: Event) => {
 
   port.addEventListener('close', leave)
   port.onmessage = async ({ data }: MessageEvent<SessionRequest>) => {
-    if (data.type === 'join' && !session) {
+    if (data.type === 'deleteFromList' && !session) {
+      await deleteNote(data.id, port, true)
+    }
+    else if (data.type === 'join' && !session) {
       // Первый порт создаёт сессию, остальные подключаются к существующему черновику.
       session = sessions.get(data.key)
       if (!session) {
@@ -149,7 +196,11 @@ self.addEventListener('connect', (event: Event) => {
           ports: new Set(),
           requests: new Map(),
           busy: false,
-          ready: loadDraft(data.id),
+          ready: (async () => {
+            const deletion = deletions.get(data.key)
+            if (deletion) await deletion.catch(() => undefined)
+            return loadDraft(data.id)
+          })(),
         }
         sessions.set(data.key, session)
       }
@@ -158,7 +209,7 @@ self.addEventListener('connect', (event: Event) => {
       try {
         const draft = await joined.ready
         // Вкладка могла уйти, пока загружалась заметка.
-        if (session !== joined) return
+        if (session !== joined || sessions.get(joined.key) !== joined) return
         if (!joined.draft) {
           joined.base = draft
           joined.draft = structuredClone(draft)
@@ -168,15 +219,15 @@ self.addEventListener('connect', (event: Event) => {
         send(port, { type: 'history', canUndo: joined.history.canUndo, canRedo: joined.history.canRedo, completed: false })
         send(port, { type: 'busy', value: joined.busy })
       }
-      catch {
+      catch (error) {
         // После ошибки загрузки освобождаем порт и удаляем сессию, если она пуста.
-        send(port, { type: 'error' })
+        send(port, { type: error === noteNotFound ? 'notFound' : 'error' })
         leave()
       }
     }
     // При выходе владелец передаёт право ввода следующей ожидающей вкладке.
     else if (data.type === 'leave') leave()
-    else if (session?.draft && data.type !== 'join') {
+    else if (session?.draft && data.type !== 'join' && data.type !== 'deleteFromList') {
       if (data.type === 'activate') {
         // Запрос остаётся в очереди, пока занят редактор или выполняется запрос к API.
         session.requests.set(port, data.requestId)
@@ -186,7 +237,11 @@ self.addEventListener('connect', (event: Event) => {
       else if (data.type === 'release') release(session, port, data.requestId)
       // Воркер принимает команды только от текущего владельца и только после завершения запроса к API.
       else if (!session.busy && session.owner?.port === port && session.owner.requestId === data.requestId) {
-        if (session.stored) {
+        if (data.type === 'cancelEditing') {
+          endSession(session)
+          broadcast(session, { type: 'cancelled', revision: session.revision })
+        }
+        else if (session.stored) {
           if (data.type !== 'restore' && data.type !== 'discardStored') return
           if (data.type === 'restore') session.draft = session.stored.draft
           session.stored = undefined
@@ -206,21 +261,14 @@ self.addEventListener('connect', (event: Event) => {
         }
         // Потеря фокуса завершает группу ввода до истечения паузы в 700 мс.
         else if (data.type === 'finishText') session.history.finishText()
-        // При подтверждённой отмене редактирования очищаем обе ветки истории.
-        else if (data.type === 'resetHistory') {
-          session.history.reset()
-          publishHistory(session)
-        }
         else if (data.type === 'undo' || data.type === 'redo') {
           // Шаг применяет воркер, поэтому результат нужен всем вкладкам, включая инициатора.
           const edit = session.history.travel(session.draft, data.type)
           if (edit) broadcast(session, { type: 'edit', edit, revision: ++session.revision })
           publishHistory(session, port)
         }
-        else if (data.type === 'save' || (data.type === 'delete' && session.id !== undefined)) {
-          // Для нового черновика сохранение создаёт заметку. Удаление доступно после получения ID.
-          await persist(session, port, data.type)
-        }
+        else if (data.type === 'save') await saveNote(session, port)
+        else if (data.type === 'delete' && session.id !== undefined) await deleteNote(session.id, port, false)
       }
     }
   }

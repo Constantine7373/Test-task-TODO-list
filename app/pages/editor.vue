@@ -82,7 +82,31 @@ import { useConfirmDialog } from '~/composables/useConfirmDialog'
 import { useEditorHistoryShortcuts } from '~/composables/useEditorHistoryShortcuts'
 import { useEditorSession } from '~/composables/useEditorSession'
 
+definePageMeta({
+  async middleware(to) {
+    const { id } = to.query
+    if (id === undefined) return
+
+    const { isHydrating, payload } = useNuxtApp()
+    if (import.meta.client && isHydrating && payload.serverRendered) return
+
+    if (typeof id !== 'string' || !/^\d+$/.test(id) || Number(id) < 1 || Number(id) > 2_147_483_647) {
+      return createError({ statusCode: 404, statusMessage: 'Note not found', fatal: true })
+    }
+
+    try {
+      await useRequestFetch()(`/api/note/${Number(id)}`)
+    }
+    catch (error) {
+      if (error && typeof error === 'object' && 'statusCode' in error && error.statusCode === 404) {
+        return createError({ statusCode: 404, statusMessage: 'Note not found', fatal: true })
+      }
+    }
+  },
+})
+
 const route = useRoute()
+const nuxtApp = useNuxtApp()
 const router = useRouter()
 const notificationStore = useNotificationsStore()
 const editor = useTemplateRef('editor')
@@ -101,9 +125,13 @@ const target = computed(() => {
 })
 
 const openError = 'Не удалось открыть сессию заметки.'
+function leaveEditor() {
+  void router.replace('/').catch(() => notificationStore.notify('error', 'Не удалось открыть главную страницу.'))
+}
+
 const {
   draft, noteId, isLoading, loadFailed, writable, workerBusy, locked, canUndo, canRedo, pendingHistory,
-  editDraft, travel, finishText, resetHistory, saveNote, deleteNote, recoveryOpen, resolveRecovery,
+  editDraft, travel, finishText, cancelEditing, saveNote, deleteNote, recoveryOpen, resolveRecovery,
 } = useEditorSession(target, {
   onNewDraft() {
     return router.replace({ query: { ...route.query, draftId: crypto.randomUUID() } })
@@ -113,8 +141,10 @@ const {
     delete query.draftId
     void router.replace({ query }).catch(() => notificationStore.notify('error', 'Не удалось обновить адрес заметки.'))
   },
-  onDeleted() {
-    void router.replace('/').catch(() => notificationStore.notify('error', 'Не удалось открыть главную страницу.'))
+  onDeleted: leaveEditor,
+  onCancelled: leaveEditor,
+  onNotFound() {
+    nuxtApp.runWithContext(() => showError({ statusCode: 404, statusMessage: 'Note not found' }))
   },
   onSuccess(action) {
     const messages = { create: 'Заметка создана.', update: 'Изменения сохранены.', delete: 'Заметка удалена.' }
@@ -165,15 +195,9 @@ function confirmDeleteNote() {
 
 function confirmCancelEditing() {
   openConfirmation({
-    message: 'Выйти из редактора? Несохранённые изменения будут потеряны.',
+    message: loadFailed.value ? 'Выйти из редактора?' : 'Отбросить несохранённые изменения этой заметки во всех вкладках?',
     confirmAction: cancelEditing,
   })
-}
-
-async function cancelEditing() {
-  if (locked.value && !loadFailed.value) return
-  resetHistory()
-  await router.push('/')
 }
 </script>
 

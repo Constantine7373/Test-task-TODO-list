@@ -46,7 +46,8 @@ export type EditorEdit
 export type SessionRequest
   = | { type: 'join', key: string, id?: number, stored?: StoredDraft }
     | { type: 'restore' | 'discardStored', requestId: number }
-    | { type: 'activate' | 'release' | 'save' | 'delete' | 'finishText' | 'undo' | 'redo' | 'resetHistory', requestId: number }
+    | { type: 'activate' | 'release' | 'save' | 'delete' | 'finishText' | 'undo' | 'redo' | 'cancelEditing', requestId: number }
+    | { type: 'deleteFromList', id: number }
     | { type: 'edit', edit: EditorEdit, requestId: number }
     | { type: 'leave' }
 
@@ -62,8 +63,11 @@ export type SessionEvent
     | { type: 'history', canUndo: boolean, canRedo: boolean, completed: boolean }
     | { type: 'busy', value: boolean }
     | { type: 'saved' | 'deleted', note: Note, own: boolean, revision: number }
+    | { type: 'cancelled', revision: number }
+    | { type: 'listDeleted', note: Note }
     | { type: 'failed', action: 'save' | 'delete' }
     | { type: 'error' }
+    | { type: 'notFound' }
 
 export function applyEdit(draft: EditorDraft, edit: EditorEdit) {
   if (edit.type === 'title') draft.title = applyText(draft.title, edit.delta)
